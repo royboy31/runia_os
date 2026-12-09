@@ -4,7 +4,7 @@
   //   - env.preview = preview    (Worker "runia-os-preview", D1 "runia-os-preview")
   // Both D1 databases were created in the EU jurisdiction on 2026-12-09 (cannot be changed later).
   // Local dev always uses a local SQLite copy of D1, never the real databases.
-  // Builds run on Cloudflare (Workers Builds, connected to GitHub royboy31/runia-os).
+  // Builds run on Cloudflare (Workers Builds, connected to GitHub royboy31/runia_os).
   // Worker "runia-os" builds branch main. Worker "runia-os-preview" builds branch develop (and other
   // branches as previews) with the build variable CLOUDFLARE_ENV=preview, so it uses the preview D1.
   "$schema": "node_modules/wrangler/config-schema.json",
