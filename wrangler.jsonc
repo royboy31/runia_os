@@ -1,0 +1,29 @@
+{
+  // Runia OS on the Cloudflare account "Runia OS".
+  //   - top level   = production (Worker "runia-os",         D1 "runia-os-prod")
+  //   - env.preview = preview    (Worker "runia-os-preview", D1 "runia-os-preview")
+  // Both D1 databases were created in the EU jurisdiction on 2026-12-09 (cannot be changed later).
+  // Local dev always uses a local SQLite copy of D1, never the real databases.
+  // Builds run on Cloudflare (Workers Builds, connected to GitHub royboy31/runia-os).
+  // For the preview Worker, Workers Builds sets the build variable CLOUDFLARE_ENV=preview.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "runia-os",
+  "account_id": "4d72fa5decaa9e8838c31feecf195eb7",
+  "main": "@astrojs/cloudflare/entrypoints/server",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "runia-os-prod", "database_id": "9e369381-5cf6-4eee-8765-bff54cc01e22", "migrations_dir": "migrations" }
+  ],
+  "vars": { "APP_ENV": "production" },
+  "env": {
+    "preview": {
+      "name": "runia-os-preview",
+      "d1_databases": [
+        { "binding": "DB", "database_name": "runia-os-preview", "database_id": "3b1e1ee5-0481-42bf-ad2e-a99c4edba62b", "migrations_dir": "migrations" }
+      ],
+      "vars": { "APP_ENV": "preview" }
+    }
+  }
+}
