@@ -1,0 +1,70 @@
+---
+// Shell for logged-in pages: sidebar menu for the user's role + content.
+import "../styles/global.css";
+import type { Role } from "../lib/auth.ts";
+
+interface Props {
+  title: string;
+}
+const { title } = Astro.props;
+const user = Astro.locals.user!;
+
+const MENUS: Record<Role, { href: string; label: string }[]> = {
+  admin: [
+    { href: "/admin", label: "Clients" },
+    { href: "/admin/equipe", label: "Équipe" },
+    { href: "/admin/a-attribuer", label: "À attribuer" },
+  ],
+  setter: [
+    { href: "/commercial", label: "Mes chiffres" },
+    { href: "/commercial/classement", label: "Classement" },
+    { href: "/commercial/a-traiter", label: "À traiter" },
+    { href: "/commercial/rendez-vous-demain", label: "Rendez-vous de demain" },
+  ],
+  client: [
+    { href: "/client", label: "Tableau de bord" },
+    { href: "/client/rendez-vous", label: "Rendez-vous" },
+    { href: "/client/a-recontacter", label: "À recontacter" },
+    { href: "/client/demandes-de-mail", label: "Demandes de mail" },
+    { href: "/client/resultats", label: "Résultats" },
+  ],
+};
+const ROLE_LABEL: Record<Role, string> = { admin: "Administrateur", setter: "Commercial", client: "Client" };
+
+const path = Astro.url.pathname.replace(/\/$/, "") || "/";
+const menu = MENUS[user.role];
+// The longest menu entry that prefixes the current path is the active one.
+const active = menu
+  .filter((m) => path === m.href || path.startsWith(m.href + "/"))
+  .sort((a, b) => b.href.length - a.href.length)[0]?.href;
+---
+
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>{title} · Runia OS</title>
+  </head>
+  <body>
+    <div class="shell">
+      <nav class="side">
+        <div class="logo">Runia OS</div>
+        {menu.map((m) => <a href={m.href} class={m.href === active ? "active" : ""}>{m.label}</a>)}
+        <div class="spacer"></div>
+        <div class="me">
+          <div><strong>{user.name}</strong></div>
+          <div>{ROLE_LABEL[user.role]}</div>
+          <form method="post" action="/deconnexion">
+            <button type="submit">Se déconnecter</button>
+          </form>
+        </div>
+      </nav>
+      <main class="main">
+        <slot />
+      </main>
+    </div>
+  </body>
+</html>

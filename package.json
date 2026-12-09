@@ -3,12 +3,16 @@
   "type": "module",
   "version": "0.0.1",
   "engines": {
-    "node": ">=22.23.4"
+    "node": ">=24"
   },
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build",
-    "preview": "astro preview",
+    "test": "node --test \"tests/*.test.ts\"",
+    "build": "npm test && astro build",
+    "db:migrate:preview": "wrangler d1 migrations apply runia-os-preview --remote --env preview",
+    "db:migrate:production": "wrangler d1 migrations apply runia-os-prod --remote",
+    "create-admin": "node scripts/create-admin.mjs",
+    "types": "wrangler types",
     "astro": "astro"
   },
   "dependencies": {

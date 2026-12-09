@@ -1,0 +1,38 @@
+---
+import { env } from "cloudflare:workers";
+import AuthLayout from "../layouts/AuthLayout.astro";
+import { HOME, login, purgeExpired } from "../lib/auth.ts";
+import { field, setSessionCookie } from "../lib/http.ts";
+
+const current = Astro.locals.user;
+if (current) return Astro.redirect(HOME[current.role]);
+
+let error = "";
+let email = "";
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  email = field(form, "email");
+  const result = await login(env.DB, email, String(form.get("password") ?? ""));
+  if (result) {
+    setSessionCookie(Astro.cookies, Astro.url, result.token);
+    await purgeExpired(env.DB);
+    return Astro.redirect(HOME[result.user.role]);
+  }
+  error = "E-mail ou mot de passe incorrect.";
+  Astro.response.status = 401;
+}
+---
+
+<AuthLayout title="Connexion">
+  <h1>Connexion</h1>
+  <p class="sub">Accède à ton espace Runia OS.</p>
+  {error && <div class="flash error">{error}</div>}
+  <form method="post">
+    <label for="email">E-mail</label>
+    <input id="email" name="email" type="email" required autocomplete="username" value={email} />
+    <label for="password">Mot de passe</label>
+    <input id="password" name="password" type="password" required autocomplete="current-password" />
+    <button class="btn" type="submit">Se connecter</button>
+  </form>
+  <p class="sub" style="margin-top:18px"><a href="/mot-de-passe-oublie">Mot de passe oublié ?</a></p>
+</AuthLayout>

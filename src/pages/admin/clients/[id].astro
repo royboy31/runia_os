@@ -1,0 +1,223 @@
+---
+import { env } from "cloudflare:workers";
+import AppLayout from "../../../layouts/AppLayout.astro";
+import {
+  accessLinkUrl,
+  AdminError,
+  createAccessLink,
+  getClient,
+  inviteUser,
+  listMissionSteps,
+  listUsers,
+  setLemlistKey,
+  setMissionStepDone,
+  setUserActive,
+  updateClient,
+} from "../../../lib/admin.ts";
+import { field, frDate } from "../../../lib/http.ts";
+
+const id = Astro.params.id ?? "";
+const me = Astro.locals.user!;
+let client = await getClient(env.DB, id);
+if (!client) return new Response("Client introuvable", { status: 404 });
+
+let error = "";
+let ok = Astro.url.searchParams.has("cree") ? "Client créé. Ajoute sa clé Lemlist et invite ses utilisateurs." : "";
+let link: { url: string; who: string; purpose: string } | null = null;
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const action = field(form, "action");
+  try {
+    if (action === "update") {
+      await updateClient(env.DB, id, { name: field(form, "name"), missionStartDate: field(form, "start"), status: field(form, "status") });
+      ok = "Client mis à jour.";
+    } else if (action === "lemlist") {
+      const team = await setLemlistKey(env.DB, env.ENC_KEY, id, String(form.get("key") ?? ""));
+      ok = `Clé Lemlist vérifiée et enregistrée (équipe Lemlist : ${team}).`;
+    } else if (action === "step") {
+      await setMissionStepDone(env.DB, id, field(form, "step"), field(form, "done") === "1");
+    } else if (action === "invite") {
+      const { token } = await inviteUser(env.DB, { email: field(form, "email"), name: field(form, "name"), role: "client", clientId: id });
+      link = { url: accessLinkUrl(Astro.url.origin, token, "invite"), who: field(form, "email"), purpose: "invite" };
+    } else if (action === "link") {
+      const users = await listUsers(env.DB, { clientId: id });
+      const target = users.find((u) => u.id === field(form, "user"));
+      if (!target) throw new AdminError("Utilisateur introuvable pour ce client.");
+      const { token, purpose } = await createAccessLink(env.DB, target.id);
+      link = { url: accessLinkUrl(Astro.url.origin, token, purpose), who: target.email, purpose };
+    } else if (action === "active") {
+      const users = await listUsers(env.DB, { clientId: id });
+      if (!users.some((u) => u.id === field(form, "user"))) throw new AdminError("Utilisateur introuvable pour ce client.");
+      await setUserActive(env.DB, me.id, field(form, "user"), field(form, "active") === "1");
+    }
+  } catch (e) {
+    if (!(e instanceof AdminError)) throw e;
+    error = e.message;
+  }
+  client = (await getClient(env.DB, id))!;
+}
+
+const steps = await listMissionSteps(env.DB, id);
+const users = await listUsers(env.DB, { clientId: id });
+---
+
+<AppLayout title={client.name}>
+  <p class="sub" style="margin-bottom:8px"><a href="/admin">← Clients</a></p>
+  <h1>{client.name}</h1>
+  <p class="sub">Début de mission : {frDate(client.mission_start_date)} · {client.status === "active" ? "Actif" : "Archivé"}</p>
+
+  {error && <div class="flash error">{error}</div>}
+  {ok && <div class="flash ok">{ok}</div>}
+  {
+    link && (
+      <div class="card">
+        <strong>{link.purpose === "invite" ? "Lien d'invitation" : "Lien de réinitialisation"} pour {link.who}</strong>
+        <p class="sub" style="margin:6px 0 10px">
+          Envoie-le à la personne. Il ne fonctionne qu'une fois et expire {link.purpose === "invite" ? "dans 7 jours" : "dans 2 heures"}. Il ne sera plus affiché.
+        </p>
+        <div class="link-box">{link.url}</div>
+      </div>
+    )
+  }
+
+  <h2>Utilisateurs du client</h2>
+  {
+    users.length ? (
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Nom</th>
+              <th>E-mail</th>
+              <th>Accès</th>
+              <th>Dernière connexion</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {users.map((u) => (
+              <tr>
+                <td>{u.name}</td>
+                <td>{u.email}</td>
+                <td>
+                  {!u.active ? <span class="badge">Désactivé</span> : u.has_password ? <span class="badge ok">Actif</span> : <span class="badge warn">Invitation envoyée</span>}
+                </td>
+                <td>{frDate(u.last_login_at)}</td>
+                <td style="white-space:nowrap">
+                  {u.active ? (
+                    <form method="post" class="inline">
+                      <input type="hidden" name="action" value="link" />
+                      <input type="hidden" name="user" value={u.id} />
+                      <button class="btn small secondary" type="submit">{u.has_password ? "Lien de réinitialisation" : "Nouveau lien d'invitation"}</button>
+                    </form>
+                  ) : null}
+                  <form method="post" class="inline">
+                    <input type="hidden" name="action" value="active" />
+                    <input type="hidden" name="user" value={u.id} />
+                    <input type="hidden" name="active" value={u.active ? "0" : "1"} />
+                    <button class="btn small secondary" type="submit">{u.active ? "Désactiver" : "Réactiver"}</button>
+                  </form>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : (
+      <div class="card muted">Personne n'a encore accès à l'espace de ce client.</div>
+    )
+  }
+  <div class="card" style="margin-top:14px">
+    <form method="post">
+      <input type="hidden" name="action" value="invite" />
+      <div class="row">
+        <div>
+          <label for="inv-name">Nom</label>
+          <input id="inv-name" name="name" required maxlength="120" />
+        </div>
+        <div>
+          <label for="inv-email">E-mail</label>
+          <input id="inv-email" name="email" type="email" required maxlength="200" />
+        </div>
+      </div>
+      <button class="btn" type="submit">Inviter un utilisateur client</button>
+    </form>
+  </div>
+
+  <h2>Avancement de la mission</h2>
+  <div class="card">
+    <p class="sub" style="margin-bottom:12px">Coche les étapes terminées : le client voit cette frise sur son tableau de bord.</p>
+    <div class="table-wrap">
+      <table>
+        <tbody>
+          {
+            steps.map((s) => (
+              <tr>
+                <td style="width:40px">{s.position}</td>
+                <td>
+                  <strong>{s.label}</strong>
+                </td>
+                <td>{s.done_at ? <span class="badge ok">Terminé le {frDate(s.done_at)}</span> : <span class="badge">À venir</span>}</td>
+                <td style="text-align:right">
+                  <form method="post" class="inline">
+                    <input type="hidden" name="action" value="step" />
+                    <input type="hidden" name="step" value={s.id} />
+                    <input type="hidden" name="done" value={s.done_at ? "0" : "1"} />
+                    <button class="btn small secondary" type="submit">{s.done_at ? "Décocher" : "Marquer terminé"}</button>
+                  </form>
+                </td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <h2>Clé API Lemlist</h2>
+  <div class="card">
+    <p class="sub" style="margin-bottom:12px">
+      {
+        client.lemlist_key_last4 ? (
+          <>
+            Clé enregistrée : <strong>…{client.lemlist_key_last4}</strong> (équipe Lemlist : {client.lemlist_team_name}). Elle est chiffrée et ne sera plus jamais affichée.
+          </>
+        ) : (
+          "Aucune clé. Dans le compte Lemlist du client : Settings → Integrations → Generate a new API key. Runia OS ne fait que lire Lemlist."
+        )
+      }
+    </p>
+    <form method="post" autocomplete="off">
+      <input type="hidden" name="action" value="lemlist" />
+      <label for="key">{client.lemlist_key_last4 ? "Remplacer la clé" : "Clé API"}</label>
+      <input id="key" name="key" type="password" required spellcheck="false" autocomplete="off" />
+      <button class="btn" type="submit">Vérifier et enregistrer</button>
+    </form>
+  </div>
+
+  <h2>Informations</h2>
+  <div class="card">
+    <form method="post">
+      <input type="hidden" name="action" value="update" />
+      <div class="row">
+        <div>
+          <label for="name">Nom</label>
+          <input id="name" name="name" required maxlength="120" value={client.name} />
+        </div>
+        <div>
+          <label for="start">Début de mission</label>
+          <input id="start" name="start" type="date" value={client.mission_start_date ?? ""} />
+        </div>
+        <div>
+          <label for="status">Statut</label>
+          <select id="status" name="status">
+            <option value="active" selected={client.status === "active"}>Actif</option>
+            <option value="archived" selected={client.status === "archived"}>Archivé (le client ne voit plus rien)</option>
+          </select>
+        </div>
+      </div>
+      <button class="btn" type="submit">Enregistrer</button>
+    </form>
+  </div>
+</AppLayout>

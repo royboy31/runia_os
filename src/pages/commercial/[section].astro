@@ -1,0 +1,22 @@
+---
+// Setter sections still to build (PRD 5.7).
+import AppLayout from "../../layouts/AppLayout.astro";
+
+const SECTIONS: Record<string, { title: string; intro: string }> = {
+  classement: { title: "Classement", intro: "Le classement de l'équipe, avec les points et les objectifs fixés par Guillaume." },
+  "a-traiter": {
+    title: "À traiter",
+    intro: "Les leads Lemlist marqués « intéressé ». Quand un vrai rendez-vous est pris dans l'agenda du client, tu le confirmes ici (date, heure, client).",
+  },
+  "rendez-vous-demain": { title: "Rendez-vous de demain", intro: "Les rendez-vous de demain, pour appeler chaque prospect la veille et confirmer." },
+};
+
+const section = SECTIONS[Astro.params.section ?? ""];
+if (!section) return new Response("Page introuvable", { status: 404 });
+---
+
+<AppLayout title={section.title}>
+  <h1>{section.title}</h1>
+  <p class="sub">{section.intro}</p>
+  <div class="card soon">Bientôt disponible.</div>
+</AppLayout>

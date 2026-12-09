@@ -1,0 +1,23 @@
+---
+// Client sections still to build (PRD 5.6). Each will get its own page and use clientScope.
+import AppLayout from "../../layouts/AppLayout.astro";
+
+const SECTIONS: Record<string, { title: string; intro: string }> = {
+  "rendez-vous": {
+    title: "Rendez-vous",
+    intro: "Tes rendez-vous : contact, entreprise, date de l'appel et du rendez-vous. Tu indiques si le prospect était qualifié et s'il s'est présenté.",
+  },
+  "a-recontacter": { title: "À recontacter", intro: "Les prospects qui ont demandé à être rappelés plus tard, avec la date et la raison. Export CSV." },
+  "demandes-de-mail": { title: "Demandes de mail", intro: "Les prospects qui ont demandé plus d'informations par e-mail. Export CSV." },
+  resultats: { title: "Résultats", intro: "Appels, décrochés, rendez-vous et e-mails, mois par mois, par campagne et par période." },
+};
+
+const section = SECTIONS[Astro.params.section ?? ""];
+if (!section) return new Response("Page introuvable", { status: 404 });
+---
+
+<AppLayout title={section.title}>
+  <h1>{section.title}</h1>
+  <p class="sub">{section.intro}</p>
+  <div class="card soon">Bientôt disponible.</div>
+</AppLayout>

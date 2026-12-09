@@ -1,0 +1,53 @@
+---
+// Client dashboard. All data comes through clientScope (filtered by the session's client).
+import { env } from "cloudflare:workers";
+import AppLayout from "../../layouts/AppLayout.astro";
+import { clientScope } from "../../lib/client-scope.ts";
+import { frDate } from "../../lib/http.ts";
+
+const scope = clientScope(env.DB, Astro.locals.user);
+const client = await scope.client();
+if (!client) return new Response("Cet espace client n'est plus actif. Contacte Runia.", { status: 403 });
+const steps = await scope.missionSteps();
+const currentIndex = steps.findIndex((s) => !s.done_at);
+
+// Filled from Lemlist and Flunter in the next blocks; "—" until then.
+const tiles = [
+  { label: "Rendez-vous pris", value: "—", dark: true },
+  { label: "Appels", value: "—" },
+  { label: "E-mails envoyés", value: "—" },
+  { label: "Réponses", value: "—" },
+];
+---
+
+<AppLayout title="Tableau de bord">
+  <h1>{client.name}</h1>
+  <p class="sub">Début de mission : {frDate(client.mission_start_date)}</p>
+
+  <div class="card">
+    <strong>Avancement de la mission</strong>
+    <div class="timeline">
+      {
+        steps.map((s, i) => (
+          <div class={`step ${s.done_at ? "done" : i === currentIndex ? "current" : ""}`}>
+            <div class="bar" />
+            {s.label}
+          </div>
+        ))
+      }
+    </div>
+  </div>
+
+  <h2>Ce mois-ci</h2>
+  <div class="tiles">
+    {
+      tiles.map((t) => (
+        <div class={`tile ${t.dark ? "dark" : ""}`}>
+          <div class="label">{t.label}</div>
+          <div class="value">{t.value}</div>
+        </div>
+      ))
+    }
+  </div>
+  <p class="muted" style="font-size:13px">Les chiffres arrivent avec la connexion à Lemlist et à Flunter.</p>
+</AppLayout>

@@ -1,0 +1,4 @@
+# Copy to .dev.vars for local development (never commit .dev.vars).
+# 32 random bytes, base64. Generate one with:
+#   node -e "console.log(crypto.getRandomValues(Buffer.alloc(32)).toString(\"base64\"))"
+ENC_KEY=

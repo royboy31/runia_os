@@ -1,0 +1,23 @@
+---
+// Setter home ("Mes chiffres"). Numbers come from Flunter after Phase 0.
+import AppLayout from "../../layouts/AppLayout.astro";
+
+const user = Astro.locals.user!;
+const tiles = ["Appels", "Décrochés", "Temps d'appel", "Rendez-vous pris", "Qualifiés et honorés"];
+---
+
+<AppLayout title="Mes chiffres">
+  <h1>Bonjour {user.name}</h1>
+  <p class="sub">Tes chiffres du jour, de la semaine et du mois. Tu continues à travailler dans Flunter : ici tu trouves ce que Flunter ne montre pas.</p>
+  <div class="tiles">
+    {
+      tiles.map((t, i) => (
+        <div class={`tile ${i === 3 ? "dark" : ""}`}>
+          <div class="label">{t}</div>
+          <div class="value">—</div>
+        </div>
+      ))
+    }
+  </div>
+  <p class="muted" style="font-size:13px">Les chiffres arrivent avec la connexion à Flunter.</p>
+</AppLayout>

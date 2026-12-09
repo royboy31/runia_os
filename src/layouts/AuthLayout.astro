@@ -1,0 +1,29 @@
+---
+// Centered card for public pages: login, invitation, password reset.
+import "../styles/global.css";
+
+interface Props {
+  title: string;
+}
+const { title } = Astro.props;
+---
+
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>{title} · Runia OS</title>
+  </head>
+  <body>
+    <div class="auth">
+      <div class="card">
+        <div class="logo">Runia OS</div>
+        <slot />
+      </div>
+    </div>
+  </body>
+</html>

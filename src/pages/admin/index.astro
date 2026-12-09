@@ -1,0 +1,76 @@
+---
+import { env } from "cloudflare:workers";
+import AppLayout from "../../layouts/AppLayout.astro";
+import { AdminError, createClient, listClients } from "../../lib/admin.ts";
+import { field, frDate } from "../../lib/http.ts";
+
+let error = "";
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  try {
+    const id = await createClient(env.DB, { name: field(form, "name"), missionStartDate: field(form, "start") });
+    return Astro.redirect(`/admin/clients/${id}?cree=1`);
+  } catch (e) {
+    if (!(e instanceof AdminError)) throw e;
+    error = e.message;
+  }
+}
+
+const clients = await listClients(env.DB);
+---
+
+<AppLayout title="Clients">
+  <h1>Clients</h1>
+  <p class="sub">Les clients de Runia, leur clé Lemlist et leurs accès.</p>
+
+  {
+    clients.length ? (
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Client</th>
+              <th>Début de mission</th>
+              <th>Lemlist</th>
+              <th>Statut</th>
+            </tr>
+          </thead>
+          <tbody>
+            {clients.map((c) => (
+              <tr>
+                <td>
+                  <a href={`/admin/clients/${c.id}`}>
+                    <strong>{c.name}</strong>
+                  </a>
+                </td>
+                <td>{frDate(c.mission_start_date)}</td>
+                <td>{c.lemlist_key_last4 ? <span class="badge ok">✓ …{c.lemlist_key_last4}</span> : <span class="badge warn">Pas de clé</span>}</td>
+                <td>{c.status === "active" ? <span class="badge ok">Actif</span> : <span class="badge">Archivé</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : (
+      <div class="card muted">Aucun client pour le moment. Crée le premier ci-dessous.</div>
+    )
+  }
+
+  <h2>Nouveau client</h2>
+  <div class="card">
+    {error && <div class="flash error">{error}</div>}
+    <form method="post">
+      <div class="row">
+        <div>
+          <label for="name">Nom du client</label>
+          <input id="name" name="name" required maxlength="120" placeholder="Perel Web Studio" />
+        </div>
+        <div>
+          <label for="start">Début de mission (optionnel)</label>
+          <input id="start" name="start" type="date" />
+        </div>
+      </div>
+      <button class="btn" type="submit">Créer le client</button>
+    </form>
+  </div>
+</AppLayout>

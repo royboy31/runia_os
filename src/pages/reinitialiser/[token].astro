@@ -1,0 +1,53 @@
+---
+// Password reset link (created by an admin for now; by email through Brevo later).
+import { env } from "cloudflare:workers";
+import AuthLayout from "../../layouts/AuthLayout.astro";
+import { createSession, HOME, MIN_PASSWORD_LENGTH, peekAuthToken, setPasswordWithToken, validatePassword } from "../../lib/auth.ts";
+import { setSessionCookie } from "../../lib/http.ts";
+
+const token = Astro.params.token ?? "";
+let error = "";
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const password = String(form.get("password") ?? "");
+  const confirm = String(form.get("confirm") ?? "");
+  error = validatePassword(password) ?? (password !== confirm ? "Les deux mots de passe ne correspondent pas." : "");
+  if (!error) {
+    const user = await setPasswordWithToken(env.DB, token, "reset", password);
+    if (user) {
+      setSessionCookie(Astro.cookies, Astro.url, await createSession(env.DB, user.id));
+      return Astro.redirect(HOME[user.role]);
+    }
+    error = "Ce lien a expiré ou a déjà été utilisé. Demande un nouveau lien à Runia.";
+  }
+}
+
+const target = await peekAuthToken(env.DB, token, "reset");
+if (!target) Astro.response.status = 410;
+---
+
+<AuthLayout title="Nouveau mot de passe">
+  {
+    target ? (
+      <>
+        <h1>Nouveau mot de passe</h1>
+        <p class="sub">Pour <strong>{target.email}</strong>. Tes autres sessions seront fermées.</p>
+        {error && <div class="flash error">{error}</div>}
+        <form method="post">
+          <label for="password">Nouveau mot de passe (au moins {MIN_PASSWORD_LENGTH} caractères)</label>
+          <input id="password" name="password" type="password" required minlength={MIN_PASSWORD_LENGTH} autocomplete="new-password" />
+          <label for="confirm">Confirme le mot de passe</label>
+          <input id="confirm" name="confirm" type="password" required minlength={MIN_PASSWORD_LENGTH} autocomplete="new-password" />
+          <button class="btn" type="submit">Enregistrer</button>
+        </form>
+      </>
+    ) : (
+      <>
+        <h1>Lien expiré</h1>
+        <p class="sub">{error || "Ce lien a expiré (il est valable 2 heures) ou a déjà été utilisé. Demande un nouveau lien à Runia."}</p>
+        <a class="btn" href="/connexion">Aller à la connexion</a>
+      </>
+    )
+  }
+</AuthLayout>
