@@ -8,6 +8,9 @@
 
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const TARGETS = {
   preview: { db: "runia-os-preview", env: ["--env", "preview"], origin: "https://runia-os-preview.runia-os.workers.dev" },
@@ -32,10 +35,18 @@ const statements = [
   `INSERT INTO auth_tokens (token_hash, user_id, purpose, expires_at, created_at) VALUES (${sql(tokenHash)}, ${sql(userId)}, 'invite', ${now + 7 * 24 * 3600 * 1000}, ${now});`,
 ].join(" ");
 
-execFileSync("npx", ["wrangler", "d1", "execute", t.db, "--remote", ...t.env, "--command", statements], {
-  stdio: ["ignore", "ignore", "inherit"],
-  shell: process.platform === "win32",
-});
+// SQL goes through a temporary file: passing it as an argument breaks on Windows shells.
+const dir = mkdtempSync(join(tmpdir(), "runia-os-"));
+const file = join(dir, "create-admin.sql");
+writeFileSync(file, statements);
+try {
+  execFileSync("npx", ["wrangler", "d1", "execute", t.db, "--remote", ...t.env, "--file", file, "--yes"], {
+    stdio: ["ignore", "ignore", "inherit"],
+    shell: process.platform === "win32",
+  });
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}
 
 console.log(`Admin ${name} <${email}> created on ${target}.`);
 console.log(`Invitation link (single use, valid 7 days):\n${t.origin}/invitation/${token}`);
