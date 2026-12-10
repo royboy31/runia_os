@@ -138,3 +138,11 @@ test("an unattributed call is attributed once, then shows for that client", asyn
   await assert.rejects(() => attributeCall(db, other.id, "no-such-client"), /introuvable/);
   assert.equal((await db.prepare("SELECT client_id FROM calls WHERE id = ?").bind(call.id).first<{ client_id: string }>())!.client_id, a);
 });
+
+test("demo data never puts a call or an email in the future", async () => {
+  const { db } = await setup();
+  const now = new Date().toISOString();
+  for (const sql of ["SELECT max(called_at) AS m FROM calls", "SELECT max(occurred_at) AS m FROM email_events", "SELECT max(call_at) AS m FROM meetings", "SELECT max(created_at) AS m FROM follow_ups"]) {
+    assert.ok((await db.prepare(sql).first<{ m: string }>())!.m <= now, sql);
+  }
+});

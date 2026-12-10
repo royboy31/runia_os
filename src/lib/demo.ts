@@ -204,7 +204,8 @@ export async function seedDemo(db: Db, clientId: string, now: Date = new Date())
   const meetingProspects = prospects.filter((p) => !triageIds.has(p.id));
   const meetings = plan.map((m, i) => {
     const date = addDays(today, m.day);
-    const callDay = addDays(date, -r.int(3, 9));
+    // The booking call is always in the past, even for upcoming meetings.
+    const callDay = addDays(date < today ? date : today, -r.int(3, 9));
     return {
       id: crypto.randomUUID(),
       ext: ext("m", i),
