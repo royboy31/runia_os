@@ -26,7 +26,11 @@ export async function flunterGet<T>(key: string, path: string, fetchFn: typeof f
   if (res.status === 401 || res.status === 403) throw new FlunterError("Flunter a refusé cette clé API.", res.status);
   if (res.status === 429) throw new FlunterError("Flunter limite le nombre de requêtes : réessaie plus tard.", 429);
   if (!res.ok) throw new FlunterError(`Flunter a répondu par une erreur (HTTP ${res.status}).`, res.status);
-  return (await res.json()) as T;
+  try {
+    return (await res.json()) as T;
+  } catch {
+    throw new FlunterError("Flunter a renvoyé une réponse illisible.", res.status);
+  }
 }
 
 /** Checks a key with read-only calls; returns the organization name (or the key owner's name). */

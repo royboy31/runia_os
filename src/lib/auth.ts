@@ -201,8 +201,15 @@ export async function changePassword(
   next: string,
   now = Date.now(),
 ): Promise<{ error: string } | { token: string }> {
+  // Wrong current passwords are limited like logins, so a borrowed session cannot guess it.
+  const key = await sha256Hex(`change:${userId}`);
+  const tries = await db.prepare("SELECT count(*) AS n FROM login_failures WHERE key = ? AND at > ?").bind(key, now - LOGIN_WINDOW_MS).first<{ n: number }>();
+  if ((tries?.n ?? 0) >= MAX_FAILURES_PER_EMAIL) return { error: "Trop d'essais. Réessaie dans 15 minutes." };
   const row = await db.prepare("SELECT password_hash FROM users WHERE id = ? AND active = 1").bind(userId).first<{ password_hash: string | null }>();
-  if (!row?.password_hash || !(await verifyPassword(current, row.password_hash))) return { error: "Le mot de passe actuel est incorrect." };
+  if (!row?.password_hash || !(await verifyPassword(current, row.password_hash))) {
+    await db.prepare("INSERT INTO login_failures (key, at) VALUES (?, ?)").bind(key, now).run();
+    return { error: "Le mot de passe actuel est incorrect." };
+  }
   const invalid = validatePassword(next);
   if (invalid) return { error: invalid };
   if (next === current) return { error: "Choisis un mot de passe différent de l'actuel." };
@@ -210,6 +217,7 @@ export async function changePassword(
     db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").bind(await hashPassword(next), userId),
     db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId),
     db.prepare("DELETE FROM auth_tokens WHERE user_id = ? AND purpose = 'reset'").bind(userId),
+    db.prepare("DELETE FROM login_failures WHERE key = ?").bind(key),
   ]);
   return { token: await createSession(db, userId, now) };
 }
@@ -220,15 +228,15 @@ export const MAX_RESET_REQUESTS_PER_IP = 10;
 
 /**
  * Self-service password reset. Returns who to email and the link token, or null when nothing is
- * to be sent (unknown or inactive email: the page shows the same message either way).
- * A user who never set a password gets a new invitation link instead.
+ * to be sent (unknown or inactive email, or a user who never set a password: their invitation link
+ * must keep working, so only an admin can replace it). The page shows the same message either way.
  * Throws TooManyAttempts when the email or the IP asked too often.
  */
 export async function requestPasswordReset(
   db: Db,
   email: string,
   opts: { ip?: string; now?: number } = {},
-): Promise<{ user: SessionUser; token: string; purpose: TokenPurpose } | null> {
+): Promise<{ user: SessionUser; token: string; purpose: "reset" } | null> {
   const now = opts.now ?? Date.now();
   const k = {
     email: await sha256Hex(`reset-email:${email.trim().toLowerCase()}`),
@@ -249,7 +257,6 @@ export async function requestPasswordReset(
     .prepare("SELECT id, email, name, role, client_id, password_hash FROM users WHERE email = ? AND active = 1")
     .bind(email.trim().toLowerCase())
     .first<UserRow>();
-  if (!row) return null;
-  const purpose: TokenPurpose = row.password_hash ? "reset" : "invite";
-  return { user: toSessionUser(row), token: await createAuthToken(db, row.id, purpose, now), purpose };
+  if (!row?.password_hash) return null;
+  return { user: toSessionUser(row), token: await createAuthToken(db, row.id, "reset", now), purpose: "reset" };
 }

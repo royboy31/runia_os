@@ -27,6 +27,19 @@ const FILTER_SQL: Record<ProspectFilter, string> = {
   "pas-appeles": "calls = 0",
 };
 
+// SQLite's lower() and LIKE only fold ASCII letters: fold the accents used in French and other
+// European names on both sides, so "elodie", "Élodie" and "ÉLODIE" all find "Élodie".
+const ACCENTS: [string, string][] = [
+  ["à", "a"], ["á", "a"], ["â", "a"], ["ä", "a"], ["ã", "a"], ["ç", "c"], ["è", "e"], ["é", "e"], ["ê", "e"], ["ë", "e"],
+  ["ì", "i"], ["í", "i"], ["î", "i"], ["ï", "i"], ["ñ", "n"], ["ò", "o"], ["ó", "o"], ["ô", "o"], ["ö", "o"], ["õ", "o"],
+  ["ù", "u"], ["ú", "u"], ["û", "u"], ["ü", "u"], ["ÿ", "y"], ["œ", "oe"], ["æ", "ae"], ["ß", "ss"],
+];
+const UPPER: [string, string][] = ACCENTS.filter(([a]) => a.toUpperCase() !== a && a.toUpperCase().length === 1).map(([a, b]) => [a.toUpperCase(), b]);
+function foldSql(expr: string): string {
+  return [...UPPER, ...ACCENTS].reduce((e, [from, to]) => `replace(${e}, '${from}', '${to}')`, `lower(${expr})`);
+}
+export const foldText = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae").replace(/ß/g, "ss");
+
 export const isProspectFilter = (s: string): s is ProspectFilter => s in FILTER_SQL;
 
 export interface ProspectRow {
@@ -54,7 +67,7 @@ export interface ProspectRow {
 
 // One row per prospect of ?1 with its aggregates. Each CTE is filtered by client id, so
 // nothing from another client can be counted.
-const BASE = `
+const BASE = /* sql */ `
 WITH e AS (
   SELECT prospect_id,
          count(CASE WHEN type = 'sent' THEN 1 END) AS sent,
@@ -82,7 +95,7 @@ rows AS (
          e.interested_at, e.not_interested_at,
          coalesce(k.calls, 0) AS calls, coalesce(k.answered, 0) AS answered, coalesce(m.meetings, 0) AS meetings,
          nullif(max(coalesce(e.last_email_at, ''), coalesce(k.last_call_at, '')), '') AS last_contact_at,
-         lower(coalesce(p.first_name, '') || ' ' || coalesce(p.last_name, '') || ' ' || coalesce(p.company, '') || ' ' || coalesce(p.email, '')) AS haystack
+         ${foldSql("coalesce(p.first_name, '') || ' ' || coalesce(p.last_name, '') || ' ' || coalesce(p.company, '') || ' ' || coalesce(p.email, '')")} AS haystack
     FROM prospects p
     LEFT JOIN e ON e.prospect_id = p.id
     LEFT JOIN k ON k.prospect_id = p.id
@@ -101,7 +114,7 @@ export const PROSPECTS_PER_PAGE = 50;
 
 // Always references ?2 (search) and ?3 (campaign), so the number of bound values never changes.
 function where(q: ProspectQuery) {
-  const search = (q.search ?? "").trim().toLowerCase().slice(0, 100);
+  const search = foldText((q.search ?? "").trim()).slice(0, 100);
   // "!" escapes LIKE wildcards typed in the search box.
   const like = search ? `%${search.replace(/[!%_]/g, (c) => "!" + c)}%` : "";
   const sql = [

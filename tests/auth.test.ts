@@ -173,17 +173,29 @@ test("changePassword checks the current password and closes other sessions", asy
   assert.ok(await login(db, "CP@X.test", "another long password"), "email is case-insensitive");
 });
 
-test("requestPasswordReset: reset for users with a password, invite otherwise, nothing for unknown, limited", async () => {
+test("requestPasswordReset: reset for users with a password; nothing for unknown emails or pending invitations", async () => {
   const { requestPasswordReset, MAX_RESET_REQUESTS_PER_EMAIL } = await import("../src/lib/auth.ts");
   const db = createTestDb();
   const { token } = await inviteUser(db, { email: "r@x.test", name: "R", role: "setter" });
   await setPasswordWithToken(db, token, "invite", PW);
-  await inviteUser(db, { email: "new@x.test", name: "N", role: "setter" });
+  const pending = await inviteUser(db, { email: "new@x.test", name: "N", role: "setter" });
   const r = await requestPasswordReset(db, "R@x.test", { ip: "1.1.1.1" });
   assert.equal(r?.purpose, "reset");
   assert.ok(await peekAuthToken(db, r!.token, "reset"));
-  assert.equal((await requestPasswordReset(db, "new@x.test", { ip: "1.1.1.2" }))?.purpose, "invite");
+  assert.equal(await requestPasswordReset(db, "new@x.test", { ip: "1.1.1.2" }), null);
+  assert.ok(await peekAuthToken(db, pending.token, "invite"), "a stranger cannot break a pending invitation");
   assert.equal(await requestPasswordReset(db, "nobody@x.test", { ip: "1.1.1.3" }), null);
   for (let i = 1; i < MAX_RESET_REQUESTS_PER_EMAIL; i++) await requestPasswordReset(db, "r@x.test", { ip: `2.2.2.${i}` });
   await assert.rejects(() => requestPasswordReset(db, "r@x.test", { ip: "3.3.3.3" }), TooManyAttempts);
+});
+
+test("changePassword: wrong current passwords are limited", async () => {
+  const { changePassword } = await import("../src/lib/auth.ts");
+  const db = createTestDb();
+  const { userId, token } = await inviteUser(db, { email: "lim@x.test", name: "L", role: "setter" });
+  await setPasswordWithToken(db, token, "invite", PW);
+  for (let i = 0; i < MAX_FAILURES_PER_EMAIL; i++) await changePassword(db, userId, `wrong guess ${i}!!`, "another long password");
+  assert.deepEqual(await changePassword(db, userId, PW, "another long password"), { error: "Trop d'essais. Réessaie dans 15 minutes." });
+  const later = Date.now() + LOGIN_WINDOW_MS + 1000;
+  assert.ok("token" in (await changePassword(db, userId, PW, "another long password", later)));
 });

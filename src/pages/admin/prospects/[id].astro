@@ -13,7 +13,7 @@ if (Astro.request.method === "POST") {
   if (field(form, "action") === "delete-forever" && field(form, "confirm") === "1") {
     const owner = await env.DB.prepare("SELECT client_id FROM prospects WHERE id = ?").bind(Astro.params.id ?? "").first<{ client_id: string }>();
     if (owner) {
-      await deleteProspectForever(env.DB, Astro.params.id!);
+      await deleteProspectForever(env.DB, Astro.params.id!).catch(() => null); // already deleted by someone else: same result
       return Astro.redirect(`/admin/prospects?client=${owner.client_id}&efface=1`);
     }
   }

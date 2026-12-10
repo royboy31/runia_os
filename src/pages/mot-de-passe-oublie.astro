@@ -1,7 +1,7 @@
 ---
 // Self-service reset by email once Brevo is configured; until then, ask Runia for a link.
 // The answer is the same whether the address exists or not.
-import { env } from "cloudflare:workers";
+import { env, waitUntil } from "cloudflare:workers";
 import AuthLayout from "../layouts/AuthLayout.astro";
 import { requestPasswordReset, TooManyAttempts } from "../lib/auth.ts";
 import { accessLinkUrl } from "../lib/admin.ts";
@@ -16,15 +16,19 @@ if (mail && Astro.request.method === "POST") {
   const email = field(form, "email");
   try {
     const r = email ? await requestPasswordReset(env.DB, email, { ip: Astro.request.headers.get("cf-connecting-ip") ?? "" }) : null;
-    if (r) await sendMail(mail, [{ email: r.user.email, name: r.user.name }], accessMail(r.user, accessLinkUrl(Astro.url.origin, r.token, r.purpose), r.purpose));
+    // Sent after the response, so an existing address does not answer slower than an unknown one.
+    if (r) {
+      waitUntil(
+        sendMail(mail, [{ email: r.user.email, name: r.user.name }], accessMail(r.user, accessLinkUrl(Astro.url.origin, r.token, r.purpose), r.purpose)).catch((e) =>
+          console.error("reset email failed", e instanceof MailError ? e.message : e),
+        ),
+      );
+    }
     done = true;
   } catch (e) {
     if (e instanceof TooManyAttempts) {
       error = e.message;
       Astro.response.status = 429;
-    } else if (e instanceof MailError) {
-      console.error("reset email failed", e.message);
-      error = "L'e-mail n'a pas pu partir. Réessaie plus tard ou contacte Runia.";
     } else throw e;
   }
 }
@@ -36,7 +40,7 @@ if (mail && Astro.request.method === "POST") {
     !mail ? (
       <p class="sub">Contacte ton interlocuteur chez Runia : il t'enverra un lien pour choisir un nouveau mot de passe. Ce lien est valable 2 heures.</p>
     ) : done ? (
-      <p class="sub">Si un compte existe pour cette adresse, un e-mail vient de partir avec un lien pour choisir un nouveau mot de passe (valable 2 heures). Pense à regarder dans les indésirables.</p>
+      <p class="sub">Si un compte actif existe pour cette adresse, un e-mail vient de partir avec un lien pour choisir un nouveau mot de passe (valable 2 heures). Pense à regarder dans les indésirables. Pas encore de mot de passe ? Utilise le lien d'invitation reçu, ou demande-en un nouveau à Runia.</p>
     ) : (
       <>
         <p class="sub">Indique ton adresse e-mail : on t'envoie un lien pour choisir un nouveau mot de passe.</p>

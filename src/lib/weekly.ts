@@ -115,7 +115,7 @@ export async function clientRecipients(db: Db, clientId: string): Promise<Recipi
 /**
  * Sends last week's email to every active client with at least one user who set a password.
  * The (client, week) row is claimed before sending, so a retried run never sends twice; if the
- * send fails the claim is removed so the next run can try again.
+ * send fails the claim is removed so the next hourly Monday run (until 11:00 UTC) tries again.
  */
 export async function sendWeeklyEmails(
   db: Db,

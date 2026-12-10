@@ -72,3 +72,14 @@ test("campaign filter and status", async () => {
   assert.equal(prospectStatus(withMeeting).text, "Rendez-vous");
   assert.equal((await getProspect(db, a, withMeeting.id))?.meetings, withMeeting.meetings);
 });
+
+test("search ignores accents and case on both sides", async () => {
+  const { db, a } = await setup();
+  const id = (await db.prepare("SELECT id FROM prospects WHERE client_id = ? AND first_name LIKE 'É%' LIMIT 1").bind(a).first<{ id: string }>())?.id;
+  assert.ok(id, "demo data has a name starting with É");
+  const name = (await db.prepare("SELECT first_name FROM prospects WHERE id = ?").bind(id).first<{ first_name: string }>())!.first_name;
+  const plain = name.normalize("NFD").replace(/[̀-ͯ]/g, "");
+  for (const q of [name, name.toUpperCase(), plain.toLowerCase(), plain.toUpperCase()]) {
+    assert.ok((await listProspects(db, a, { search: q })).rows.some((p) => p.id === id), q);
+  }
+});

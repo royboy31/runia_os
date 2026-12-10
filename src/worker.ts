@@ -1,12 +1,12 @@
 // Worker entry point: Astro serves every page (fetch), and the cron triggers in wrangler.jsonc run
-// the Lemlist sync (every 30 minutes) and the weekly client email (Mondays). Flunter joins here after Phase 0.
+// the Lemlist sync (every 30 minutes) and the weekly client email (Monday mornings, retried hourly; sent once per client and week). Flunter joins here after Phase 0.
 
 import { handle } from "@astrojs/cloudflare/handler";
 import { syncAllLemlist } from "./lib/lemlist-sync.ts";
 import { mailConfig } from "./lib/mail.ts";
 import { sendWeeklyEmails } from "./lib/weekly.ts";
 
-const WEEKLY_CRON = "0 7 * * MON";
+const WEEKLY_CRON = "0 7-11 * * MON";
 
 export default {
   fetch: handle,
