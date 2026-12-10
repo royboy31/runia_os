@@ -56,6 +56,7 @@ merging `develop` into `main`.
 - `src/lib/client-scope.ts`: everything client pages may read or change.
 - `src/lib/lemlist.ts` (read-only API calls) and `src/lib/lemlist-sync.ts` (copies campaigns, leads and
   email activity into D1; cron every 30 min from `src/worker.ts`, or the admin's "Synchroniser" button).
+- `src/lib/prospects.ts` (prospects list with per-lead numbers, filters, search, pagination).
 - `src/lib/reporting.ts` (tiles, month by month, calls per day), `src/lib/meetings.ts` (meetings,
   client feedback, prospect history, À recontacter / Demandes de mail, À traiter, À attribuer),
   `src/lib/team.ts` (setter numbers, leaderboard, billable count), `src/lib/time.ts` (Brussels time).
@@ -67,9 +68,9 @@ merging `develop` into `main`.
 - `src/pages/`: French URLs. `src/styles/global.css`: all styles; brand colours are CSS variables at the top.
 
 ## Status
-Built: Lemlist sync, all client screens (dashboard, rendez-vous with qualification/attendance and
+Built: Lemlist sync, all client screens (dashboard, prospects with per-lead numbers, rendez-vous with qualification/attendance and
 prospect history, À recontacter / Demandes de mail with CSV, résultats), setter screens (mes chiffres,
-classement, À traiter, rendez-vous de demain), admin (clients overview, rendez-vous + billable count,
+classement, À traiter, rendez-vous de demain), admin (clients overview, prospects, rendez-vous + billable count,
 classement + goals, À attribuer).
 Not built yet: Flunter sync (after Phase 0: it will fill `calls`, `meetings` and `follow_ups`; until then
 only demo data exists there), Brevo emails (invitations and resets are copied links until then).

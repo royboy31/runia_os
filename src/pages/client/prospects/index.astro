@@ -1,0 +1,28 @@
+---
+// Every prospect contacted for the client, with per-lead numbers. Data through clientScope only.
+import { env } from "cloudflare:workers";
+import AppLayout from "../../../layouts/AppLayout.astro";
+import ProspectTable from "../../../components/ProspectTable.astro";
+import { clientScope } from "../../../lib/client-scope.ts";
+import { isProspectFilter } from "../../../lib/prospects.ts";
+
+const scope = clientScope(env.DB, Astro.locals.user);
+if (!(await scope.client())) return new Response("Cet espace client n'est plus actif. Contacte Runia.", { status: 403 });
+
+const sp = Astro.url.searchParams;
+const filter = isProspectFilter(sp.get("statut") ?? "") ? (sp.get("statut") as never) : "tous";
+const search = (sp.get("q") ?? "").slice(0, 100);
+const campaigns = await scope.campaigns();
+const campaignId = campaigns.some((c) => c.id === sp.get("campagne")) ? sp.get("campagne")! : "";
+const page = Math.max(1, Math.min(1000, Number(sp.get("page")) || 1));
+const [{ rows, total }, counts] = await Promise.all([
+  scope.prospects({ filter, search, campaignId, page }),
+  scope.prospectCounts({ search, campaignId }),
+]);
+---
+
+<AppLayout title="Prospects">
+  <h1>Prospects</h1>
+  <p class="sub">Toutes les personnes contactées pour toi, par e-mail et par téléphone : combien de fois, quand, et où elles en sont. Clique sur un nom pour voir son historique.</p>
+  <ProspectTable rows={rows} total={total} counts={counts} filter={filter} search={search} campaignId={campaignId} page={page} campaigns={campaigns} detailPath="/client/prospects/" />
+</AppLayout>

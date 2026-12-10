@@ -8,6 +8,7 @@ import type { Db } from "./db.ts";
 import type { SessionUser } from "./auth.ts";
 import type { Range } from "./time.ts";
 import { callsPerDay, emailTotals, lemlistCampaigns, monthlyTotals, phoneTotals } from "./reporting.ts";
+import { getProspect, listProspects, prospectCounts, type ProspectQuery } from "./prospects.ts";
 import { getMeeting, listFollowUps, listMeetings, prospectHistory, setMeetingFeedback } from "./meetings.ts";
 
 export class ForbiddenScope extends Error {}
@@ -34,8 +35,20 @@ export function clientScope(db: Db, user: SessionUser | null) {
       return results;
     },
 
-    meetings(opts: { when?: "upcoming" | "past" | "all"; limit?: number } = {}) {
-      return listMeetings(db, { clientId, when: opts.when, limit: opts.limit });
+    meetings(opts: { when?: "upcoming" | "past" | "all"; limit?: number; prospectId?: string } = {}) {
+      return listMeetings(db, { clientId, when: opts.when, limit: opts.limit, prospectId: opts.prospectId });
+    },
+
+    prospects(q: ProspectQuery = {}) {
+      return listProspects(db, clientId, q);
+    },
+
+    prospectCounts(q: Omit<ProspectQuery, "filter" | "page"> = {}) {
+      return prospectCounts(db, clientId, q);
+    },
+
+    prospect(prospectId: string) {
+      return getProspect(db, clientId, prospectId);
     },
 
     meeting(meetingId: string) {

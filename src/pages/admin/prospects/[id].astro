@@ -1,0 +1,27 @@
+---
+// One prospect (admin): the client comes from the prospect itself.
+import { env } from "cloudflare:workers";
+import AppLayout from "../../../layouts/AppLayout.astro";
+import ProspectDetail from "../../../components/ProspectDetail.astro";
+import { getProspect } from "../../../lib/prospects.ts";
+import { listMeetings, prospectHistory, prospectName } from "../../../lib/meetings.ts";
+
+const owner = await env.DB.prepare("SELECT client_id FROM prospects WHERE id = ?").bind(Astro.params.id ?? "").first<{ client_id: string }>();
+const prospect = owner ? await getProspect(env.DB, owner.client_id, Astro.params.id!) : null;
+if (!owner || !prospect) return new Response("Prospect introuvable", { status: 404 });
+const [history, meetings] = await Promise.all([
+  prospectHistory(env.DB, owner.client_id, prospect.id),
+  listMeetings(env.DB, { clientId: owner.client_id, prospectId: prospect.id, when: "all" }),
+]);
+---
+
+<AppLayout title={prospectName(prospect)}>
+  <ProspectDetail
+    prospect={prospect}
+    history={history}
+    meetings={meetings}
+    backHref={`/admin/prospects?client=${owner.client_id}`}
+    backLabel="Prospects"
+    meetingHref={() => `/admin/rendez-vous?client=${owner.client_id}`}
+  />
+</AppLayout>

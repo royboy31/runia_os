@@ -1,0 +1,53 @@
+---
+// Prospects of any client, with per-lead numbers (admin).
+import { env } from "cloudflare:workers";
+import AppLayout from "../../../layouts/AppLayout.astro";
+import ProspectTable from "../../../components/ProspectTable.astro";
+import { listClients } from "../../../lib/admin.ts";
+import { isProspectFilter, listProspects, prospectCounts } from "../../../lib/prospects.ts";
+import { lemlistCampaigns } from "../../../lib/reporting.ts";
+
+const clients = await listClients(env.DB);
+const sp = Astro.url.searchParams;
+const client = clients.find((c) => c.id === sp.get("client")) ?? clients.find((c) => c.status === "active") ?? clients[0];
+const filter = isProspectFilter(sp.get("statut") ?? "") ? (sp.get("statut") as never) : "tous";
+const search = (sp.get("q") ?? "").slice(0, 100);
+const campaigns = client ? await lemlistCampaigns(env.DB, client.id) : [];
+const campaignId = campaigns.some((c) => c.id === sp.get("campagne")) ? sp.get("campagne")! : "";
+const page = Math.max(1, Math.min(1000, Number(sp.get("page")) || 1));
+const [list, counts] = client
+  ? await Promise.all([listProspects(env.DB, client.id, { filter, search, campaignId, page }), prospectCounts(env.DB, client.id, { search, campaignId })])
+  : [null, null];
+---
+
+<AppLayout title="Prospects">
+  <h1>Prospects</h1>
+  <p class="sub">Les prospects de chaque client, avec le nombre d'e-mails, d'ouvertures, de réponses et d'appels par personne.</p>
+  {
+    !client ? (
+      <div class="card muted">Aucun client pour le moment.</div>
+    ) : (
+      <>
+        <div class="tabs">
+          {clients.map((c) => (
+            <a href={`?client=${c.id}`} class={c.id === client.id ? "active" : ""}>
+              {c.name}
+            </a>
+          ))}
+        </div>
+        <ProspectTable
+          rows={list!.rows}
+          total={list!.total}
+          counts={counts!}
+          filter={filter}
+          search={search}
+          campaignId={campaignId}
+          page={page}
+          campaigns={campaigns}
+          detailPath="/admin/prospects/"
+          extraParams={{ client: client.id }}
+        />
+      </>
+    )
+  }
+</AppLayout>

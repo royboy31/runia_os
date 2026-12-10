@@ -126,3 +126,20 @@ test("campaigns() returns only the user's own Lemlist campaigns", async () => {
   assert.equal(mine.length, 2);
   for (const c of await B.campaigns()) assert.ok(!mine.some((m) => m.id === c.id));
 });
+
+test("prospects(), prospectCounts() and prospect(id) never show another client's prospects", async () => {
+  const { A, B } = await setup();
+  const mine = await A.prospects({ page: 1 });
+  const theirs = await B.prospects({ page: 1 });
+  assert.equal(mine.total, 64);
+  for (const id of ids(theirs.rows)) assert.ok(!ids(mine.rows).has(id));
+  assert.equal((await A.prospectCounts()).tous, 64);
+  assert.equal((await A.prospect(mine.rows[0].id))?.id, mine.rows[0].id);
+  assert.equal(await A.prospect(theirs.rows[0].id), null, "URL tampering");
+  // Searching for B's prospect by name from A finds nothing of B's.
+  const name = theirs.rows[0].email!;
+  assert.ok((await A.prospects({ search: name })).rows.every((p) => !ids(theirs.rows).has(p.id)));
+  // Meetings of B's prospect are not reachable through A.
+  const bMeeting = (await B.meetings({ when: "all" }))[0];
+  assert.deepEqual(await A.meetings({ prospectId: bMeeting.prospect_id, when: "all" }), []);
+});

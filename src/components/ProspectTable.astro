@@ -1,0 +1,143 @@
+---
+// Prospects list with filter tabs (with counts), search, campaign filter and pagination.
+// Pages load the data (client pages through clientScope) and pass it in.
+import type { ProspectFilter, ProspectRow } from "../lib/prospects.ts";
+import { PROSPECT_FILTERS, PROSPECTS_PER_PAGE, prospectStatus } from "../lib/prospects.ts";
+import { prospectName } from "../lib/meetings.ts";
+import { frDate } from "../lib/http.ts";
+import { fmtInt } from "../lib/labels.ts";
+
+interface Props {
+  rows: ProspectRow[];
+  total: number;
+  counts: Record<ProspectFilter, number>;
+  filter: ProspectFilter;
+  search: string;
+  campaignId: string;
+  page: number;
+  campaigns: { id: string; name: string }[];
+  detailPath: string; // e.g. "/client/prospects/"
+  extraParams?: Record<string, string>; // kept in every link (admin: client)
+}
+const { rows, total, counts, filter, search, campaignId, page, campaigns, detailPath, extraParams = {} } = Astro.props;
+const pages = Math.max(1, Math.ceil(total / PROSPECTS_PER_PAGE));
+const link = (change: Record<string, string | number>) => {
+  const p = new URLSearchParams({ ...extraParams, statut: filter, q: search, campagne: campaignId, page: String(page) });
+  for (const [k, v] of Object.entries(change)) p.set(k, String(v));
+  for (const [k, v] of [...p.entries()]) if (!v || (k === "page" && v === "1") || (k === "statut" && v === "tous")) p.delete(k);
+  const s = p.toString();
+  return s ? `?${s}` : "?";
+};
+const yesNo = (n: number) => (n > 0 ? `✓ ${n > 1 ? `×${n}` : ""}` : "—");
+---
+
+<div class="toolbar card" style="padding:14px 16px">
+  <form method="get">
+    {Object.entries(extraParams).map(([k, v]) => <input type="hidden" name={k} value={v} />)}
+    <input type="hidden" name="statut" value={filter} />
+    <div>
+      <label for="q">Rechercher</label>
+      <input id="q" name="q" value={search} placeholder="Nom, entreprise, e-mail…" maxlength="100" />
+    </div>
+    {
+      campaigns.length > 0 && (
+        <div>
+          <label for="campagne">Campagne e-mail</label>
+          <select id="campagne" name="campagne">
+            <option value="">Toutes les campagnes</option>
+            {campaigns.map((c) => (
+              <option value={c.id} selected={c.id === campaignId}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )
+    }
+    <button class="btn" type="submit">Afficher</button>
+  </form>
+</div>
+
+<div class="tabs">
+  {
+    (Object.keys(PROSPECT_FILTERS) as ProspectFilter[]).map((f) => (
+      <a href={link({ statut: f, page: 1 })} class={f === filter ? "active" : ""}>
+        {PROSPECT_FILTERS[f]} <span class="muted">({fmtInt(counts[f] ?? 0)})</span>
+      </a>
+    ))
+  }
+</div>
+
+{
+  rows.length ? (
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Contact</th>
+            <th>Entreprise</th>
+            <th title="E-mails envoyés">E-mails</th>
+            <th>Ouvert</th>
+            <th>Réponse</th>
+            <th>Appels</th>
+            <th>Dernier contact</th>
+            <th>Statut</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((p) => {
+            const s = prospectStatus(p);
+            return (
+              <tr>
+                <td>
+                  <a href={`${detailPath}${p.id}`}>
+                    <strong>{prospectName(p)}</strong>
+                  </a>
+                  {p.job_title && <div class="muted" style="font-size:12.5px">{p.job_title}</div>}
+                </td>
+                <td>
+                  {p.company ?? "—"}
+                  {p.campaign && <div class="muted" style="font-size:12.5px">{p.campaign}</div>}
+                </td>
+                <td>{p.sent || "—"}</td>
+                <td>{yesNo(p.opened)}</td>
+                <td>{p.replied > 0 ? "✓" : "—"}</td>
+                <td style="white-space:nowrap">
+                  {p.calls ? (
+                    <>
+                      {p.calls} <span class="muted">({p.answered} décroché{p.answered > 1 ? "s" : ""})</span>
+                    </>
+                  ) : p.sent && !p.opened ? (
+                    <span class="muted" title="Pas appelé : l'e-mail n'a pas été ouvert">0 · e-mail pas ouvert</span>
+                  ) : (
+                    "0"
+                  )}
+                </td>
+                <td style="white-space:nowrap">{frDate(p.last_contact_at)}</td>
+                <td>
+                  <span class={`badge ${s.badge}`}>{s.text}</span>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  ) : (
+    <div class="card muted">Aucun prospect ne correspond.</div>
+  )
+}
+
+{
+  pages > 1 && (
+    <div class="spread" style="margin-top:14px">
+      <span class="muted">
+        {fmtInt((page - 1) * PROSPECTS_PER_PAGE + 1)}–{fmtInt(Math.min(page * PROSPECTS_PER_PAGE, total))} sur {fmtInt(total)}
+      </span>
+      <span style="display:flex;gap:8px">
+        {page > 1 && <a class="btn small secondary" href={link({ page: page - 1 })}>← Précédents</a>}
+        {page < pages && <a class="btn small secondary" href={link({ page: page + 1 })}>Suivants →</a>}
+      </span>
+    </div>
+  )
+}

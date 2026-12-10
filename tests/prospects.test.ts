@@ -1,0 +1,74 @@
+// Prospects list: per-lead numbers, filters, search, pagination. Fictitious data only.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createTestDb } from "./d1-shim.ts";
+import { createClient } from "../src/lib/admin.ts";
+import { seedDemo } from "../src/lib/demo.ts";
+import { getProspect, listProspects, prospectCounts, prospectStatus, PROSPECTS_PER_PAGE } from "../src/lib/prospects.ts";
+
+async function setup() {
+  const db = createTestDb();
+  const a = await createClient(db, { name: "Client A" });
+  await seedDemo(db, a);
+  return { db, a };
+}
+
+test("per-lead numbers match the raw events", async () => {
+  const { db, a } = await setup();
+  const { rows } = await listProspects(db, a, { page: 1 });
+  for (const p of rows.slice(0, 10)) {
+    const raw = (await db
+      .prepare(
+        `SELECT (SELECT count(*) FROM email_events WHERE prospect_id = ?1 AND type = 'sent') AS sent,
+                (SELECT count(*) FROM email_events WHERE prospect_id = ?1 AND type = 'opened') AS opened,
+                (SELECT count(*) FROM calls WHERE prospect_id = ?1) AS calls,
+                (SELECT count(*) FROM calls WHERE prospect_id = ?1 AND answered = 1) AS answered`,
+      )
+      .bind(p.id)
+      .first<{ sent: number; opened: number; calls: number; answered: number }>())!;
+    assert.deepEqual({ sent: p.sent, opened: p.opened, calls: p.calls, answered: p.answered }, { ...raw });
+  }
+  // Newest contact first.
+  for (let i = 1; i < rows.length; i++) assert.ok((rows[i - 1].last_contact_at ?? "") >= (rows[i].last_contact_at ?? ""));
+});
+
+test("filters and counts agree, and each filter means what it says", async () => {
+  const { db, a } = await setup();
+  const counts = await prospectCounts(db, a);
+  assert.equal(counts.tous, 64);
+  assert.equal(counts.appeles + counts["pas-appeles"], 64);
+  for (const [filter, n] of Object.entries(counts)) {
+    const { rows, total } = await listProspects(db, a, { filter: filter as never, page: 1 });
+    assert.equal(total, n, filter);
+    if (filter === "rdv") assert.ok(rows.every((p) => p.meetings > 0));
+    if (filter === "jamais-ouvert") assert.ok(rows.every((p) => p.sent > 0 && p.opened === 0));
+    if (filter === "ouvert-sans-reponse") assert.ok(rows.every((p) => p.opened > 0 && p.replied === 0));
+    if (filter === "pas-appeles") assert.ok(rows.every((p) => p.calls === 0));
+  }
+  assert.ok(counts.rdv > 0 && counts.interesses > 0);
+});
+
+test("search is case-insensitive, treats % and _ literally, and pagination covers everyone once", async () => {
+  const { db, a } = await setup();
+  const one = (await listProspects(db, a)).rows[0];
+  const found = await listProspects(db, a, { search: one.last_name!.toUpperCase() });
+  assert.ok(found.rows.some((p) => p.id === one.id));
+  assert.equal((await listProspects(db, a, { search: "%" })).total, 0);
+  assert.equal((await listProspects(db, a, { search: "_" })).total, 0);
+  const p1 = await listProspects(db, a, { page: 1 });
+  const p2 = await listProspects(db, a, { page: 2 });
+  assert.equal(p1.rows.length, PROSPECTS_PER_PAGE);
+  assert.equal(p1.rows.length + p2.rows.length, 64);
+  assert.equal(new Set([...p1.rows, ...p2.rows].map((p) => p.id)).size, 64);
+});
+
+test("campaign filter and status", async () => {
+  const { db, a } = await setup();
+  const campaign = (await db.prepare("SELECT id FROM lemlist_campaigns WHERE client_id = ? ORDER BY name").bind(a).first<{ id: string }>())!.id;
+  const { total } = await listProspects(db, a, { campaignId: campaign });
+  assert.ok(total > 0 && total < 64);
+  const withMeeting = (await listProspects(db, a, { filter: "rdv" })).rows[0];
+  assert.equal(prospectStatus(withMeeting).text, "Rendez-vous");
+  assert.equal((await getProspect(db, a, withMeeting.id))?.meetings, withMeeting.meetings);
+});

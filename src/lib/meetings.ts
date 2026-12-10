@@ -55,6 +55,7 @@ export const isBillable = (m: Pick<MeetingRow, "status" | "qualification" | "att
 export interface MeetingFilter {
   clientId?: string;
   setterUserId?: string;
+  prospectId?: string;
   when?: "upcoming" | "past" | "all";
   range?: Range; // on meeting_at
   limit?: number;
@@ -70,6 +71,10 @@ export async function listMeetings(db: Db, f: MeetingFilter = {}): Promise<Meeti
   if (f.setterUserId) {
     where.push("m.setter_user_id = ?");
     params.push(f.setterUserId);
+  }
+  if (f.prospectId) {
+    where.push("m.prospect_id = ?");
+    params.push(f.prospectId);
   }
   if (f.range) {
     where.push("m.meeting_at >= ? AND m.meeting_at < ?");

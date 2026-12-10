@@ -1,0 +1,105 @@
+---
+// One prospect: contact details, per-lead numbers, meetings and dated history.
+import type { ProspectRow } from "../lib/prospects.ts";
+import { prospectStatus } from "../lib/prospects.ts";
+import type { HistoryItem, MeetingRow } from "../lib/meetings.ts";
+import { prospectName } from "../lib/meetings.ts";
+import { frDate } from "../lib/http.ts";
+import { frDateTime } from "../lib/time.ts";
+import { STATUS_BADGE, STATUS_LABEL } from "../lib/labels.ts";
+
+interface Props {
+  prospect: ProspectRow;
+  history: HistoryItem[];
+  meetings: MeetingRow[];
+  backHref: string;
+  backLabel: string;
+  meetingHref?: (m: MeetingRow) => string;
+}
+const { prospect: p, history, meetings, backHref, backLabel, meetingHref } = Astro.props;
+const s = prospectStatus(p);
+---
+
+<p class="sub" style="margin-bottom:8px"><a href={backHref}>← {backLabel}</a></p>
+<h1>{prospectName(p)}</h1>
+<p class="sub">
+  {[p.job_title, p.company].filter(Boolean).join(" · ") || "—"}
+  <span class={`badge ${s.badge}`} style="margin-left:6px">{s.text}</span>
+</p>
+
+<div class="tiles small">
+  <div class="tile">
+    <div class="label">E-mails envoyés</div>
+    <div class="value">{p.sent}</div>
+  </div>
+  <div class="tile">
+    <div class="label">Ouvertures</div>
+    <div class="value">{p.opened}</div>
+  </div>
+  <div class="tile">
+    <div class="label">Réponses</div>
+    <div class="value">{p.replied}</div>
+  </div>
+  <div class="tile">
+    <div class="label">Appels</div>
+    <div class="value">{p.calls}</div>
+    <div class="hint">{p.answered} décroché{p.answered > 1 ? "s" : ""}</div>
+  </div>
+  <div class="tile dark">
+    <div class="label">Rendez-vous</div>
+    <div class="value">{p.meetings}</div>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <strong>Coordonnées</strong>
+    <dl class="facts" style="margin-top:12px">
+      <dt>E-mail</dt>
+      <dd>{p.email ? <a href={`mailto:${p.email}`}>{p.email}</a> : "—"}</dd>
+      <dt>Téléphone</dt>
+      <dd>{p.phone ? <a href={`tel:${p.phone.replace(/\s/g, "")}`}>{p.phone}</a> : "—"}</dd>
+      <dt>Dernier contact</dt>
+      <dd>{frDate(p.last_contact_at)}</dd>
+    </dl>
+  </div>
+  <div class="card">
+    <strong>Rendez-vous</strong>
+    {
+      meetings.length ? (
+        <ul style="margin:10px 0 0;padding-left:18px;line-height:1.8">
+          {meetings.map((m) => (
+            <li>
+              {meetingHref ? <a href={meetingHref(m)}>{frDateTime(m.meeting_at, m.timezone)}</a> : frDateTime(m.meeting_at, m.timezone)}{" "}
+              <span class={`badge ${STATUS_BADGE[m.status]}`}>{STATUS_LABEL[m.status]}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p class="muted" style="margin:10px 0 0">Pas de rendez-vous avec ce prospect.</p>
+      )
+    }
+  </div>
+</div>
+
+<h2>Historique</h2>
+<div class="card">
+  {
+    history.length ? (
+      <ul class="history">
+        {history.map((h) => (
+          <li>
+            <span class="when">{frDateTime(h.at)}</span>
+            <span class={`dot ${h.kind}`} />
+            <span>
+              {h.label}
+              {h.detail && <span class="detail"> · {h.detail}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <p class="muted" style="margin:0">Rien à afficher pour l'instant.</p>
+    )
+  }
+</div>

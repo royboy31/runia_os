@@ -1,0 +1,18 @@
+---
+// One prospect of the session's client. Another client's id gives a 404 (clientScope).
+import { env } from "cloudflare:workers";
+import AppLayout from "../../../layouts/AppLayout.astro";
+import ProspectDetail from "../../../components/ProspectDetail.astro";
+import { clientScope } from "../../../lib/client-scope.ts";
+import { prospectName } from "../../../lib/meetings.ts";
+
+const scope = clientScope(env.DB, Astro.locals.user);
+if (!(await scope.client())) return new Response("Cet espace client n'est plus actif. Contacte Runia.", { status: 403 });
+const prospect = await scope.prospect(Astro.params.id ?? "");
+if (!prospect) return new Response("Prospect introuvable", { status: 404 });
+const [history, meetings] = await Promise.all([scope.prospectHistory(prospect.id), scope.meetings({ prospectId: prospect.id, when: "all" })]);
+---
+
+<AppLayout title={prospectName(prospect)}>
+  <ProspectDetail prospect={prospect} history={history} meetings={meetings} backHref="/client/prospects" backLabel="Prospects" meetingHref={(m) => `/client/rendez-vous/${m.id}`} />
+</AppLayout>
