@@ -1,0 +1,46 @@
+---
+// "Mon compte": any logged-in user changes their own password.
+import { env } from "cloudflare:workers";
+import AppLayout from "../layouts/AppLayout.astro";
+import { changePassword, MIN_PASSWORD_LENGTH } from "../lib/auth.ts";
+import { setSessionCookie } from "../lib/http.ts";
+
+const user = Astro.locals.user;
+if (!user) return Astro.redirect("/connexion");
+
+let error = "";
+let ok = "";
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const next = String(form.get("password") ?? "");
+  if (next !== String(form.get("confirm") ?? "")) error = "Les deux nouveaux mots de passe ne correspondent pas.";
+  else {
+    const r = await changePassword(env.DB, user.id, String(form.get("current") ?? ""), next);
+    if ("error" in r) error = r.error;
+    else {
+      setSessionCookie(Astro.cookies, Astro.url, r.token);
+      ok = "Mot de passe changé. Tes autres appareils ont été déconnectés.";
+    }
+  }
+  if (error) Astro.response.status = 400;
+}
+---
+
+<AppLayout title="Mon compte">
+  <h1>Mon compte</h1>
+  <p class="sub">{user.name} · {user.email}</p>
+  {error && <div class="flash error">{error}</div>}
+  {ok && <div class="flash ok">{ok}</div>}
+  <div class="card" style="max-width:460px">
+    <strong>Changer mon mot de passe</strong>
+    <form method="post" style="margin-top:12px">
+      <label for="current">Mot de passe actuel</label>
+      <input id="current" name="current" type="password" required autocomplete="current-password" />
+      <label for="password">Nouveau mot de passe (au moins {MIN_PASSWORD_LENGTH} caractères)</label>
+      <input id="password" name="password" type="password" required minlength={MIN_PASSWORD_LENGTH} autocomplete="new-password" />
+      <label for="confirm">Confirme le nouveau mot de passe</label>
+      <input id="confirm" name="confirm" type="password" required minlength={MIN_PASSWORD_LENGTH} autocomplete="new-password" />
+      <button class="btn" type="submit">Changer le mot de passe</button>
+    </form>
+  </div>
+</AppLayout>

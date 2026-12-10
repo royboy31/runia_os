@@ -87,7 +87,7 @@ export async function login(
 
   const row = await db
     .prepare("SELECT id, email, name, role, client_id, password_hash FROM users WHERE email = ? AND active = 1")
-    .bind(email.trim())
+    .bind(email.trim().toLowerCase())
     .first<UserRow>();
   const ok = await verifyPassword(password, row?.password_hash ?? DUMMY_HASH);
   if (!row || !row.password_hash || !ok) {
@@ -187,4 +187,69 @@ export async function purgeExpired(db: Db, now = Date.now()): Promise<void> {
     db.prepare("DELETE FROM auth_tokens WHERE expires_at <= ?").bind(now),
     db.prepare("DELETE FROM login_failures WHERE at <= ?").bind(now - LOGIN_WINDOW_MS),
   ]);
+}
+
+/**
+ * Changes the password of a logged-in user after checking the current one. Closes every session
+ * of the user (other devices included) and returns a new session token for this device.
+ * Returns an error message, or the new token.
+ */
+export async function changePassword(
+  db: Db,
+  userId: string,
+  current: string,
+  next: string,
+  now = Date.now(),
+): Promise<{ error: string } | { token: string }> {
+  const row = await db.prepare("SELECT password_hash FROM users WHERE id = ? AND active = 1").bind(userId).first<{ password_hash: string | null }>();
+  if (!row?.password_hash || !(await verifyPassword(current, row.password_hash))) return { error: "Le mot de passe actuel est incorrect." };
+  const invalid = validatePassword(next);
+  if (invalid) return { error: invalid };
+  if (next === current) return { error: "Choisis un mot de passe différent de l'actuel." };
+  await db.batch([
+    db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").bind(await hashPassword(next), userId),
+    db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId),
+    db.prepare("DELETE FROM auth_tokens WHERE user_id = ? AND purpose = 'reset'").bind(userId),
+  ]);
+  return { token: await createSession(db, userId, now) };
+}
+
+// "Mot de passe oublié" requests: limited per email and per IP like failed logins.
+export const MAX_RESET_REQUESTS_PER_EMAIL = 3;
+export const MAX_RESET_REQUESTS_PER_IP = 10;
+
+/**
+ * Self-service password reset. Returns who to email and the link token, or null when nothing is
+ * to be sent (unknown or inactive email: the page shows the same message either way).
+ * A user who never set a password gets a new invitation link instead.
+ * Throws TooManyAttempts when the email or the IP asked too often.
+ */
+export async function requestPasswordReset(
+  db: Db,
+  email: string,
+  opts: { ip?: string; now?: number } = {},
+): Promise<{ user: SessionUser; token: string; purpose: TokenPurpose } | null> {
+  const now = opts.now ?? Date.now();
+  const k = {
+    email: await sha256Hex(`reset-email:${email.trim().toLowerCase()}`),
+    ip: opts.ip ? await sha256Hex(`reset-ip:${opts.ip}`) : null,
+  };
+  const counts = await db
+    .prepare("SELECT count(CASE WHEN key = ?1 THEN 1 END) AS e, count(CASE WHEN key = ?2 THEN 1 END) AS i FROM login_failures WHERE key IN (?1, ?2) AND at > ?3")
+    .bind(k.email, k.ip ?? "", now - LOGIN_WINDOW_MS)
+    .first<{ e: number; i: number }>();
+  if ((counts?.e ?? 0) >= MAX_RESET_REQUESTS_PER_EMAIL || (counts?.i ?? 0) >= MAX_RESET_REQUESTS_PER_IP) {
+    throw new TooManyAttempts("Trop de demandes. Réessaie dans 15 minutes.");
+  }
+  await db.batch([
+    db.prepare("INSERT INTO login_failures (key, at) VALUES (?, ?)").bind(k.email, now),
+    ...(k.ip ? [db.prepare("INSERT INTO login_failures (key, at) VALUES (?, ?)").bind(k.ip, now)] : []),
+  ]);
+  const row = await db
+    .prepare("SELECT id, email, name, role, client_id, password_hash FROM users WHERE email = ? AND active = 1")
+    .bind(email.trim().toLowerCase())
+    .first<UserRow>();
+  if (!row) return null;
+  const purpose: TokenPurpose = row.password_hash ? "reset" : "invite";
+  return { user: toSessionUser(row), token: await createAuthToken(db, row.id, purpose, now), purpose };
 }

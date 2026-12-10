@@ -2,3 +2,6 @@
 # 32 random bytes, base64. Generate one with:
 #   node -e "console.log(crypto.getRandomValues(Buffer.alloc(32)).toString(\"base64\"))"
 ENC_KEY=
+# Optional: Brevo emails (leave empty to keep email off; links are then shown to the admin).
+# BREVO_API_KEY=
+# MAIL_FROM=no-reply@example.test

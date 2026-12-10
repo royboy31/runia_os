@@ -28,6 +28,7 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
   if (ctx.url.pathname === "/") return ctx.redirect(user ? HOME[user.role] : "/connexion");
 
   const required = AREA_ROLE[area];
+  if (area === "compte" && !user) return ctx.redirect("/connexion");
   if (required) {
     if (!user) return ctx.redirect("/connexion");
     if (user.role !== required) return ctx.redirect(HOME[user.role]);
@@ -37,7 +38,7 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
   // Copy the response: redirect responses have immutable headers.
   const out = new Response(res.body, res);
   // Private pages must never be cached by a browser or a proxy.
-  if (required) out.headers.set("cache-control", "no-store");
+  if (required || area === "compte") out.headers.set("cache-control", "no-store");
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) out.headers.set(k, v);
   return out;
 });

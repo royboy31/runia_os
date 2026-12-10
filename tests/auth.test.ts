@@ -156,3 +156,34 @@ test("login limit: one IP guessing many accounts is stopped, other IPs are not",
   await purgeExpired(db, t0 + LOGIN_WINDOW_MS + 1000);
   assert.equal((await db.prepare("SELECT count(*) AS n FROM login_failures").first<{ n: number }>())!.n, 0);
 });
+
+test("changePassword checks the current password and closes other sessions", async () => {
+  const { changePassword } = await import("../src/lib/auth.ts");
+  const db = createTestDb();
+  const { userId, token } = await inviteUser(db, { email: "cp@x.test", name: "CP", role: "setter" });
+  await setPasswordWithToken(db, token, "invite", PW);
+  const other = (await login(db, "cp@x.test", PW))!.token;
+  assert.deepEqual(await changePassword(db, userId, "wrong password!", "another long password"), { error: "Le mot de passe actuel est incorrect." });
+  assert.ok("error" in (await changePassword(db, userId, PW, "short")));
+  const res = await changePassword(db, userId, PW, "another long password");
+  assert.ok("token" in res);
+  assert.equal(await getSessionUser(db, other), null);
+  assert.equal((await getSessionUser(db, (res as { token: string }).token))?.id, userId);
+  assert.equal(await login(db, "cp@x.test", PW), null);
+  assert.ok(await login(db, "CP@X.test", "another long password"), "email is case-insensitive");
+});
+
+test("requestPasswordReset: reset for users with a password, invite otherwise, nothing for unknown, limited", async () => {
+  const { requestPasswordReset, MAX_RESET_REQUESTS_PER_EMAIL } = await import("../src/lib/auth.ts");
+  const db = createTestDb();
+  const { token } = await inviteUser(db, { email: "r@x.test", name: "R", role: "setter" });
+  await setPasswordWithToken(db, token, "invite", PW);
+  await inviteUser(db, { email: "new@x.test", name: "N", role: "setter" });
+  const r = await requestPasswordReset(db, "R@x.test", { ip: "1.1.1.1" });
+  assert.equal(r?.purpose, "reset");
+  assert.ok(await peekAuthToken(db, r!.token, "reset"));
+  assert.equal((await requestPasswordReset(db, "new@x.test", { ip: "1.1.1.2" }))?.purpose, "invite");
+  assert.equal(await requestPasswordReset(db, "nobody@x.test", { ip: "1.1.1.3" }), null);
+  for (let i = 1; i < MAX_RESET_REQUESTS_PER_EMAIL; i++) await requestPasswordReset(db, "r@x.test", { ip: `2.2.2.${i}` });
+  await assert.rejects(() => requestPasswordReset(db, "r@x.test", { ip: "3.3.3.3" }), TooManyAttempts);
+});

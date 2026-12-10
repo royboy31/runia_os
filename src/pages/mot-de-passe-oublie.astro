@@ -1,10 +1,53 @@
 ---
-// Until Brevo emails are set up, a reset link is created by an admin (Équipe or client page).
+// Self-service reset by email once Brevo is configured; until then, ask Runia for a link.
+// The answer is the same whether the address exists or not.
+import { env } from "cloudflare:workers";
 import AuthLayout from "../layouts/AuthLayout.astro";
+import { requestPasswordReset, TooManyAttempts } from "../lib/auth.ts";
+import { accessLinkUrl } from "../lib/admin.ts";
+import { field } from "../lib/http.ts";
+import { accessMail, mailConfig, MailError, sendMail } from "../lib/mail.ts";
+
+const mail = mailConfig(env);
+let done = false;
+let error = "";
+if (mail && Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const email = field(form, "email");
+  try {
+    const r = email ? await requestPasswordReset(env.DB, email, { ip: Astro.request.headers.get("cf-connecting-ip") ?? "" }) : null;
+    if (r) await sendMail(mail, [{ email: r.user.email, name: r.user.name }], accessMail(r.user, accessLinkUrl(Astro.url.origin, r.token, r.purpose), r.purpose));
+    done = true;
+  } catch (e) {
+    if (e instanceof TooManyAttempts) {
+      error = e.message;
+      Astro.response.status = 429;
+    } else if (e instanceof MailError) {
+      console.error("reset email failed", e.message);
+      error = "L'e-mail n'a pas pu partir. Réessaie plus tard ou contacte Runia.";
+    } else throw e;
+  }
+}
 ---
 
 <AuthLayout title="Mot de passe oublié">
   <h1>Mot de passe oublié</h1>
-  <p class="sub">Contacte ton interlocuteur chez Runia : il t'enverra un lien pour choisir un nouveau mot de passe. Ce lien est valable 2 heures.</p>
-  <a class="btn secondary" href="/connexion">Retour à la connexion</a>
+  {
+    !mail ? (
+      <p class="sub">Contacte ton interlocuteur chez Runia : il t'enverra un lien pour choisir un nouveau mot de passe. Ce lien est valable 2 heures.</p>
+    ) : done ? (
+      <p class="sub">Si un compte existe pour cette adresse, un e-mail vient de partir avec un lien pour choisir un nouveau mot de passe (valable 2 heures). Pense à regarder dans les indésirables.</p>
+    ) : (
+      <>
+        <p class="sub">Indique ton adresse e-mail : on t'envoie un lien pour choisir un nouveau mot de passe.</p>
+        {error && <div class="flash error">{error}</div>}
+        <form method="post">
+          <label for="email">E-mail</label>
+          <input id="email" name="email" type="email" required autocomplete="username" />
+          <button class="btn" type="submit">Recevoir le lien</button>
+        </form>
+      </>
+    )
+  }
+  <p class="sub" style="margin-top:18px"><a href="/connexion">Retour à la connexion</a></p>
 </AuthLayout>

@@ -1,0 +1,11 @@
+---
+// Same list as the setters' "À traiter": admins can follow it and confirm on a setter's behalf.
+import AppLayout from "../../layouts/AppLayout.astro";
+import TriageList from "../../components/TriageList.astro";
+---
+
+<AppLayout title="À traiter">
+  <h1>À traiter</h1>
+  <p class="sub">Les leads « intéressés » dans Lemlist qui n'ont pas encore de rendez-vous, tous clients confondus. Ce que voient les commerciaux.</p>
+  <TriageList />
+</AppLayout>

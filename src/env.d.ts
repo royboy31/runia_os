@@ -6,3 +6,12 @@ declare namespace App {
     user: import("./lib/auth.ts").SessionUser | null;
   }
 }
+
+// Optional email settings (absent until Brevo is set up): secret BREVO_API_KEY, vars MAIL_FROM / MAIL_FROM_NAME.
+declare namespace Cloudflare {
+  interface Env {
+    BREVO_API_KEY?: string;
+    MAIL_FROM?: string;
+    MAIL_FROM_NAME?: string;
+  }
+}

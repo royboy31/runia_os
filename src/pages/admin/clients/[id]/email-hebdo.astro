@@ -1,0 +1,81 @@
+---
+// Preview of the weekly client email (what the client would receive next Monday), with a test send
+// to the admin's own address once email is configured.
+import { env } from "cloudflare:workers";
+import AppLayout from "../../../../layouts/AppLayout.astro";
+import { getClient } from "../../../../lib/admin.ts";
+import { mailConfig, MailError, sendMail } from "../../../../lib/mail.ts";
+import { clientRecipients, weeklyMail, weeklyReport } from "../../../../lib/weekly.ts";
+
+const client = await getClient(env.DB, Astro.params.id ?? "");
+if (!client) return new Response("Client introuvable", { status: 404 });
+const me = Astro.locals.user!;
+const appUrl = env.APP_URL || Astro.url.origin;
+const report = (await weeklyReport(env.DB, client.id))!;
+const mail = weeklyMail(report, appUrl);
+const cfg = mailConfig(env);
+const recipients = await clientRecipients(env.DB, client.id);
+const enabled = cfg && String(env.WEEKLY_EMAIL) === "on";
+
+let ok = "";
+let error = "";
+if (Astro.request.method === "POST" && cfg) {
+  try {
+    await sendMail(cfg, [{ email: me.email, name: me.name }], { ...mail, subject: `[Test] ${mail.subject}` });
+    ok = `E-mail de test envoyé à ${me.email}.`;
+  } catch (e) {
+    if (!(e instanceof MailError)) throw e;
+    error = e.message;
+  }
+}
+---
+
+<AppLayout title={`E-mail hebdo · ${client.name}`}>
+  <p class="sub" style="margin-bottom:8px"><a href={`/admin/clients/${client.id}`}>← {client.name}</a></p>
+  <h1>E-mail de la semaine</h1>
+  <p class="sub">
+    Ce que {client.name} recevrait lundi matin, avec les chiffres de la semaine dernière.
+    {
+      enabled
+        ? " L'envoi automatique est activé (lundi 8 h)."
+        : " L'envoi automatique n'est pas encore activé : il faut la clé Brevo, l'adresse d'expédition et l'accord de Runia (WEEKLY_EMAIL = on)."
+    }
+  </p>
+  {ok && <div class="flash ok">{ok}</div>}
+  {error && <div class="flash error">{error}</div>}
+
+  <div class="grid-2">
+    <div class="card">
+      <strong>Destinataires</strong>
+      {
+        recipients.length ? (
+          <ul style="margin:10px 0 0;padding-left:18px;line-height:1.8">
+            {recipients.map((r) => (
+              <li>
+                {r.name} · {r.email}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p class="muted" style="margin:10px 0 0">Aucun utilisateur de ce client n'a encore activé son compte : pas d'envoi.</p>
+        )
+      }
+    </div>
+    <div class="card">
+      <strong>Objet</strong>
+      <p style="margin:10px 0 14px">{mail.subject}</p>
+      {
+        cfg ? (
+          <form method="post">
+            <button class="btn small" type="submit">M'envoyer un test ({me.email})</button>
+          </form>
+        ) : (
+          <p class="muted" style="margin:0;font-size:13px">Le test d'envoi sera possible quand Brevo sera configuré.</p>
+        )
+      }
+    </div>
+  </div>
+
+  <h2>Aperçu</h2>
+  <iframe title="Aperçu de l'e-mail" sandbox="" srcdoc={mail.html} style="width:100%;max-width:640px;height:760px;border:1px solid var(--line);border-radius:12px;background:#fff"></iframe>
+</AppLayout>

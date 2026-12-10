@@ -21,9 +21,11 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "runia-os-prod", "database_id": "9e369381-5cf6-4eee-8765-bff54cc01e22", "migrations_dir": "migrations" }
   ],
-  "vars": { "APP_ENV": "production" },
-  // Lemlist sync every 30 minutes (UTC cron syntax).
-  "triggers": { "crons": ["*/30 * * * *"] },
+  // APP_URL: used in emails sent by the cron (no request to take the address from).
+  // WEEKLY_EMAIL: "on" sends the Monday client email (also needs the BREVO_API_KEY secret and MAIL_FROM).
+  "vars": { "APP_ENV": "production", "APP_URL": "https://runia-os.runia-os.workers.dev", "WEEKLY_EMAIL": "off" },
+  // Lemlist sync every 30 minutes; weekly client email on Mondays at 07:00 UTC (8:00 or 9:00 in Brussels).
+  "triggers": { "crons": ["*/30 * * * *", "0 7 * * MON"] },
   "env": {
     "preview": {
       "name": "runia-os-preview",
@@ -31,8 +33,8 @@
       "d1_databases": [
         { "binding": "DB", "database_name": "runia-os-preview", "database_id": "3b1e1ee5-0481-42bf-ad2e-a99c4edba62b", "migrations_dir": "migrations" }
       ],
-      "vars": { "APP_ENV": "preview" },
-      "triggers": { "crons": ["*/30 * * * *"] }
+      "vars": { "APP_ENV": "preview", "APP_URL": "https://runia-os-preview.runia-os.workers.dev", "WEEKLY_EMAIL": "off" },
+      "triggers": { "crons": ["*/30 * * * *", "0 7 * * MON"] }
     }
   }
 }

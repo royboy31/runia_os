@@ -62,7 +62,9 @@ merging `develop` into `main`.
   `src/lib/team.ts` (setter numbers, leaderboard, billable count), `src/lib/time.ts` (Brussels time).
 - `src/lib/demo.ts`: fictitious demo data for one client, **preview only** (button on the admin client
   page). Everything it creates has `source = 'demo'`.
-- `src/worker.ts`: Worker entry (Astro's `fetch` + the cron `scheduled` handler).
+- `src/lib/mail.ts` (Brevo emails: invitation, reset; off until `BREVO_API_KEY` + `MAIL_FROM` exist) and
+  `src/lib/weekly.ts` (Monday client email, also needs `WEEKLY_EMAIL = on`; preview at `/admin/clients/<id>/email-hebdo`).
+- `src/worker.ts`: Worker entry (Astro's `fetch` + the cron `scheduled` handler: Lemlist every 30 min, weekly email Mondays 07:00 UTC).
 - `src/lib/*` is plain TypeScript with `.ts` import extensions and no Astro imports, so tests run in
   Node directly. Do not use TypeScript-only runtime syntax there (enums, constructor parameter properties).
 - `src/pages/`: French URLs. `src/styles/global.css`: all styles; brand colours are CSS variables at the top.
@@ -73,7 +75,8 @@ prospect history, À recontacter / Demandes de mail with CSV, résultats), sette
 classement, À traiter, rendez-vous de demain), admin (clients overview, prospects, rendez-vous + billable count,
 classement + goals, À attribuer).
 Not built yet: Flunter sync (after Phase 0: it will fill `calls`, `meetings` and `follow_ups`; until then
-only demo data exists there), Brevo emails (invitations and resets are copied links until then).
+only demo data exists there). Brevo emails are built but off until the key and sender domain exist
+(links are shown to the admin meanwhile). Everyone can change their password at `/compte`.
 Login attempts are limited (5 per email, 20 per IP, 15 min; `login_failures`). Leaderboard points (`POINTS_PER_MEETING`) are a placeholder until Runia decides.
 Workers Free limits each run to 50 subrequests: `MAX_PAGES_PER_RUN` in `lemlist-sync.ts` can go up on
 Workers Paid.

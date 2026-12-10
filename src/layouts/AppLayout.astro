@@ -16,6 +16,8 @@ const MENUS: Record<Role, { href: string; label: string }[]> = {
     { href: "/admin/rendez-vous", label: "Rendez-vous" },
     { href: "/admin/prospects", label: "Prospects" },
     { href: "/admin/classement", label: "Classement" },
+    { href: "/admin/a-traiter", label: "À traiter" },
+    { href: "/admin/rendez-vous-demain", label: "Demain" },
     { href: "/admin/a-attribuer", label: "À attribuer" },
     { href: "/admin/equipe", label: "Équipe" },
   ],
@@ -62,6 +64,7 @@ const active = menu
         <div class="me">
           <div><strong>{user.name}</strong></div>
           <div>{ROLE_LABEL[user.role]}</div>
+          <a href="/compte" class="me-link">Mon compte</a>
           <form method="post" action="/deconnexion">
             <button type="submit">Se déconnecter</button>
           </form>

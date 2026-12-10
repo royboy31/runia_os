@@ -7,6 +7,11 @@ import { field, frDate } from "../lib/http.ts";
 import { frDateTime, MEETING_TIMEZONES, addDays, localDate } from "../lib/time.ts";
 
 const user = Astro.locals.user!;
+// An admin confirms on behalf of a setter (the meeting counts for that setter); a setter for themself.
+const isAdmin = user.role === "admin";
+const setters = isAdmin
+  ? (await env.DB.prepare("SELECT id, name FROM users WHERE role = 'setter' AND active = 1 ORDER BY name COLLATE NOCASE").all<{ id: string; name: string }>()).results
+  : [];
 let error = "";
 let ok = "";
 if (Astro.request.method === "POST") {
@@ -17,7 +22,9 @@ if (Astro.request.method === "POST") {
   try {
     if (!lead) throw new MeetingError("Ce lead n'est plus dans la liste.");
     if (action === "confirm") {
-      await confirmMeeting(env.DB, user.id, { prospectId, date: field(form, "date"), time: field(form, "time"), timezone: field(form, "tz") });
+      const setterId = isAdmin ? setters.find((x) => x.id === field(form, "setter"))?.id : user.id;
+      if (!setterId) throw new MeetingError("Choisis le commercial qui a pris le rendez-vous.");
+      await confirmMeeting(env.DB, setterId, { prospectId, date: field(form, "date"), time: field(form, "time"), timezone: field(form, "tz") });
       ok = `Rendez-vous enregistré pour ${lead.client_name} avec ${prospectName(lead)}.`;
     } else if (action === "dismiss") {
       await dismissProspect(env.DB, prospectId);
@@ -78,6 +85,15 @@ const tomorrow = addDays(localDate(new Date()), 1);
                         <input type="time" name="time" required value="10:00" />
                       </div>
                     </div>
+                    {isAdmin && (
+                      <>
+                        <label>Pris par</label>
+                        <select name="setter" required>
+                          <option value="">Choisir…</option>
+                          {setters.map((x) => <option value={x.id}>{x.name}</option>)}
+                        </select>
+                      </>
+                    )}
                     <label>Fuseau horaire</label>
                     <select name="tz">
                       {MEETING_TIMEZONES.map((tz) => <option value={tz}>{tz.replace("_", " ")}</option>)}

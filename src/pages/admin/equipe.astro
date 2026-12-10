@@ -1,13 +1,16 @@
 ---
 // Runia's own people: administrators and setters ("commerciaux").
 import { env } from "cloudflare:workers";
+import AccessLinkCard from "../../components/AccessLinkCard.astro";
+import { deliverAccessLink, mailConfig, type DeliveredLink } from "../../lib/mail.ts";
 import AppLayout from "../../layouts/AppLayout.astro";
 import { accessLinkUrl, AdminError, createAccessLink, inviteUser, listUsers, setUserActive } from "../../lib/admin.ts";
 import { field, frDate } from "../../lib/http.ts";
 
 const me = Astro.locals.user!;
 let error = "";
-let link: { url: string; who: string; purpose: string } | null = null;
+let link: DeliveredLink | null = null;
+const mail = mailConfig(env);
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
@@ -17,12 +20,12 @@ if (Astro.request.method === "POST") {
     if (action === "invite") {
       const role = field(form, "role") === "admin" ? "admin" : "setter";
       const { token } = await inviteUser(env.DB, { email: field(form, "email"), name: field(form, "name"), role });
-      link = { url: accessLinkUrl(Astro.url.origin, token, "invite"), who: field(form, "email"), purpose: "invite" };
+      link = await deliverAccessLink(mail, { email: field(form, "email").toLowerCase(), name: field(form, "name"), role }, accessLinkUrl(Astro.url.origin, token, "invite"), "invite");
     } else if (action === "link") {
       const target = staff.find((u) => u.id === field(form, "user"));
       if (!target) throw new AdminError("Utilisateur introuvable.");
       const { token, purpose } = await createAccessLink(env.DB, target.id);
-      link = { url: accessLinkUrl(Astro.url.origin, token, purpose), who: target.email, purpose };
+      link = await deliverAccessLink(mail, target, accessLinkUrl(Astro.url.origin, token, purpose), purpose);
     } else if (action === "active") {
       if (!staff.some((u) => u.id === field(form, "user"))) throw new AdminError("Utilisateur introuvable.");
       await setUserActive(env.DB, me.id, field(form, "user"), field(form, "active") === "1");
@@ -41,17 +44,7 @@ const staff = await listUsers(env.DB, { staffOnly: true });
   <p class="sub">Les administrateurs et les commerciaux de Runia.</p>
 
   {error && <div class="flash error">{error}</div>}
-  {
-    link && (
-      <div class="card">
-        <strong>{link.purpose === "invite" ? "Lien d'invitation" : "Lien de réinitialisation"} pour {link.who}</strong>
-        <p class="sub" style="margin:6px 0 10px">
-          Envoie-le à la personne. Il ne fonctionne qu'une fois et expire {link.purpose === "invite" ? "dans 7 jours" : "dans 2 heures"}. Il ne sera plus affiché.
-        </p>
-        <div class="link-box">{link.url}</div>
-      </div>
-    )
-  }
+  {link && <AccessLinkCard link={link} />}
 
   <div class="table-wrap">
     <table>

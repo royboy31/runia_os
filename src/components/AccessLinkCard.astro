@@ -1,0 +1,33 @@
+---
+// Shows a freshly created invitation / reset link to the admin, and whether it was emailed.
+import type { DeliveredLink } from "../lib/mail.ts";
+
+interface Props {
+  link: DeliveredLink;
+}
+const { link } = Astro.props;
+const kind = link.purpose === "invite" ? "Lien d'invitation" : "Lien de réinitialisation";
+const expiry = link.purpose === "invite" ? "dans 7 jours" : "dans 2 heures";
+---
+
+<div class="card">
+  {
+    link.emailed ? (
+      <>
+        <strong>E-mail envoyé à {link.who}</strong>
+        <p class="sub" style="margin:6px 0 10px">
+          {kind} envoyé par e-mail. Il ne fonctionne qu'une fois et expire {expiry}. Si l'e-mail n'arrive pas, tu peux aussi transmettre ce lien (il ne sera plus affiché) :
+        </p>
+      </>
+    ) : (
+      <>
+        <strong>
+          {kind} pour {link.who}
+        </strong>
+        {link.mailError && <div class="flash error" style="margin:8px 0">L'e-mail n'a pas pu partir : {link.mailError} Transmets le lien toi-même.</div>}
+        <p class="sub" style="margin:6px 0 10px">Envoie-le à la personne. Il ne fonctionne qu'une fois et expire {expiry}. Il ne sera plus affiché.</p>
+      </>
+    )
+  }
+  <div class="link-box">{link.url}</div>
+</div>
