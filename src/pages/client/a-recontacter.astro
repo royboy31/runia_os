@@ -1,0 +1,10 @@
+---
+import AppLayout from "../../layouts/AppLayout.astro";
+import FollowUpList from "../../components/FollowUpList.astro";
+---
+
+<AppLayout title="À recontacter">
+  <h1>À recontacter</h1>
+  <p class="sub">Les prospects qui ont demandé à être rappelés plus tard, avec la date et la raison. Cette liste reste disponible après la fin de la mission.</p>
+  <FollowUpList kind="callback" />
+</AppLayout>

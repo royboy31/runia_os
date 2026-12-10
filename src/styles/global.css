@@ -88,3 +88,64 @@ input, select { width: 100%; padding: 10px 12px; border: 1px solid #d6d1c4; bord
 .auth .card { width: 100%; max-width: 420px; padding: 32px; }
 .auth .logo { font-weight: 800; font-size: 22px; color: var(--brand); margin-bottom: 20px; }
 .auth .btn { width: 100%; }
+
+/* Badges: extra colours */
+.badge.danger { background: #fee2e2; color: var(--danger); }
+.badge.info { background: #e0f2fe; color: #075985; }
+
+/* Filters and tabs */
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 18px; }
+.toolbar form { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.toolbar label { margin-bottom: 4px; }
+.toolbar select, .toolbar input { margin-bottom: 0; width: auto; min-width: 160px; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 18px; flex-wrap: wrap; }
+.tabs a { padding: 9px 14px; text-decoration: none; color: var(--muted); font-weight: 600; font-size: 14px; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs a.active { color: var(--brand); border-bottom-color: var(--brand); }
+.spread { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+
+/* Tiles: secondary line */
+.tile .hint { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+.tile.dark .hint { color: rgba(255,255,255,.75); }
+.tiles.small .tile .value { font-size: 26px; }
+.section-label { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 700; margin: 22px 0 10px; }
+
+/* Bar chart (calls per day) */
+.bars { display: flex; align-items: end; gap: 3px; height: 140px; padding-top: 8px; }
+.bars .b { flex: 1; display: flex; flex-direction: column; justify-content: end; align-items: stretch; height: 100%; min-width: 4px; }
+.bars .b span { display: block; background: var(--brand); border-radius: 3px 3px 0 0; }
+.bars .b span.ans { background: var(--accent); border-radius: 0; }
+.bars .b.weekend span { opacity: .35; }
+.bars-axis { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-top: 6px; }
+.legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--muted); margin-top: 8px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+
+/* Prospect history */
+.history { list-style: none; padding: 0; margin: 0; }
+.history li { display: grid; grid-template-columns: 150px 22px 1fr; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.history li:last-child { border-bottom: 0; }
+.history .when { color: var(--muted); font-size: 13px; }
+.history .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line); margin-top: 5px; }
+.history .dot.email { background: #93c5fd; }
+.history .dot.call { background: var(--accent); }
+.history .dot.meeting { background: var(--brand); }
+.history .dot.follow_up { background: #c4b5fd; }
+.history .detail { color: var(--muted); font-size: 13px; }
+@media (max-width: 600px) { .history li { grid-template-columns: 1fr; gap: 2px; } .history .dot { display: none; } }
+
+/* Feedback form */
+.choice { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.choice label { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; border: 1px solid #d6d1c4; border-radius: 8px; padding: 8px 12px; cursor: pointer; margin: 0; }
+.choice input { width: auto; margin: 0; }
+textarea { width: 100%; padding: 10px 12px; border: 1px solid #d6d1c4; border-radius: 8px; font: inherit; font-size: 14px; margin-bottom: 14px; min-height: 80px; resize: vertical; }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
+dl.facts { display: grid; grid-template-columns: 140px 1fr; gap: 8px 12px; margin: 0; font-size: 14px; }
+dl.facts dt { color: var(--muted); }
+dl.facts dd { margin: 0; }
+
+/* Leaderboard */
+.rank { font-weight: 800; font-size: 16px; width: 36px; }
+.progress { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; min-width: 90px; }
+.progress span { display: block; height: 100%; background: var(--accent); }
+.demo-note { border: 1px dashed var(--accent); background: #fff7ed; }
+.side .env-tag { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; background: var(--accent); color: #fff; border-radius: 6px; padding: 3px 7px; margin-top: 8px; display: inline-block; }

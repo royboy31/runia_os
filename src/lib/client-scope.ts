@@ -1,11 +1,14 @@
-// The ONLY way client pages read data. Every query is filtered by the client of the
-// logged-in user (from the server session), never by an id taken from the URL or a form.
+// The ONLY way client pages read or change data. Every call is bound to the client of the
+// logged-in user (from the server session), never to an id taken from the URL or a form.
 // A client therefore cannot see another client's data, even by editing a URL.
-// Events not attributed to a client yet (client_id NULL) are never returned here.
+// Calls not attributed to a client yet (client_id NULL) are never returned here.
 // Covered by tests/isolation.test.ts: add a test there for every new method.
 
 import type { Db } from "./db.ts";
 import type { SessionUser } from "./auth.ts";
+import type { Range } from "./time.ts";
+import { callsPerDay, emailTotals, lemlistCampaigns, monthlyTotals, phoneTotals } from "./reporting.ts";
+import { getMeeting, listFollowUps, listMeetings, prospectHistory, setMeetingFeedback } from "./meetings.ts";
 
 export class ForbiddenScope extends Error {}
 
@@ -31,24 +34,46 @@ export function clientScope(db: Db, user: SessionUser | null) {
       return results;
     },
 
-    async events(opts: { provider?: "lemlist" | "flunter"; limit?: number } = {}) {
-      const limit = Math.min(Math.max(opts.limit ?? 100, 1), 1000);
-      const stmt = opts.provider
-        ? db
-            .prepare("SELECT id, provider, type, occurred_at, payload FROM provider_events WHERE client_id = ? AND provider = ? ORDER BY occurred_at DESC LIMIT ?")
-            .bind(clientId, opts.provider, limit)
-        : db
-            .prepare("SELECT id, provider, type, occurred_at, payload FROM provider_events WHERE client_id = ? ORDER BY occurred_at DESC LIMIT ?")
-            .bind(clientId, limit);
-      const { results } = await stmt.all<{ id: string; provider: string; type: string; occurred_at: string; payload: string }>();
-      return results;
+    meetings(opts: { when?: "upcoming" | "past" | "all"; limit?: number } = {}) {
+      return listMeetings(db, { clientId, when: opts.when, limit: opts.limit });
     },
 
-    async event(eventId: string) {
-      return db
-        .prepare("SELECT id, provider, type, occurred_at, payload FROM provider_events WHERE id = ? AND client_id = ?")
-        .bind(eventId, clientId)
-        .first<{ id: string; provider: string; type: string; occurred_at: string; payload: string }>();
+    meeting(meetingId: string) {
+      return getMeeting(db, clientId, meetingId);
+    },
+
+    setMeetingFeedback(meetingId: string, input: { qualification: string; reason: string; attendance: string; note: string }) {
+      return setMeetingFeedback(db, clientId, meetingId, input);
+    },
+
+    prospectHistory(prospectId: string) {
+      return prospectHistory(db, clientId, prospectId);
+    },
+
+    followUps(kind: "callback" | "email_request") {
+      return listFollowUps(db, clientId, kind);
+    },
+
+    emailTotals(range: Range, campaignId?: string) {
+      return emailTotals(db, clientId, range, campaignId);
+    },
+
+    phoneTotals(range: Range) {
+      return phoneTotals(db, clientId, range);
+    },
+
+    monthlyTotals(months: string[], campaignId?: string) {
+      return monthlyTotals(db, clientId, months, campaignId);
+    },
+
+    callsPerDay(range: Range) {
+      return callsPerDay(db, clientId, range);
+    },
+
+    campaigns() {
+      return lemlistCampaigns(db, clientId);
     },
   };
 }
+
+export type ClientScope = ReturnType<typeof clientScope>;

@@ -1,0 +1,10 @@
+---
+import AppLayout from "../../layouts/AppLayout.astro";
+import FollowUpList from "../../components/FollowUpList.astro";
+---
+
+<AppLayout title="Demandes de mail">
+  <h1>Demandes de mail</h1>
+  <p class="sub">Les prospects qui ont demandé plus d'informations par e-mail avant d'aller plus loin. Cette liste reste disponible après la fin de la mission.</p>
+  <FollowUpList kind="email_request" />
+</AppLayout>

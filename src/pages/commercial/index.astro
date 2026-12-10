@@ -1,23 +1,127 @@
 ---
-// Setter home ("Mes chiffres"). Numbers come from Flunter after Phase 0.
+// Setter home ("Mes chiffres"): their own numbers, and the client's verdict on their meetings.
+import { env } from "cloudflare:workers";
 import AppLayout from "../../layouts/AppLayout.astro";
+import { setterStats } from "../../lib/team.ts";
+import { listMeetings, prospectName } from "../../lib/meetings.ts";
+import { frDateTime, frDuration, periodRange } from "../../lib/time.ts";
+import { pct } from "../../lib/reporting.ts";
+import { attendanceLabel, fmtInt, qualificationLabel, STATUS_BADGE, STATUS_LABEL } from "../../lib/labels.ts";
 
 const user = Astro.locals.user!;
-const tiles = ["Appels", "Décrochés", "Temps d'appel", "Rendez-vous pris", "Qualifiés et honorés"];
+const PERIODS = { jour: "day", semaine: "week", mois: "month" } as const;
+const periode = (Astro.url.searchParams.get("periode") ?? "mois") as keyof typeof PERIODS;
+const period = PERIODS[periode] ?? "month";
+const [stats, monthStats, meetings] = await Promise.all([
+  setterStats(env.DB, periodRange(period)),
+  period === "month" ? Promise.resolve(null) : setterStats(env.DB, periodRange("month")),
+  listMeetings(env.DB, { setterUserId: user.id, when: "all", limit: 30 }),
+]);
+const empty = { calls: 0, answered: 0, talk_s: 0, meetings: 0, qualified_attended: 0, no_shows: 0, monthly_goal: null, points: 0 };
+const me = stats.find((s) => s.user_id === user.id) ?? empty;
+const meMonth = (monthStats ?? stats).find((s) => s.user_id === user.id) ?? empty;
+const rank = stats.findIndex((s) => s.user_id === user.id) + 1;
+const now = new Date().toISOString();
 ---
 
 <AppLayout title="Mes chiffres">
   <h1>Bonjour {user.name}</h1>
-  <p class="sub">Tes chiffres du jour, de la semaine et du mois. Tu continues à travailler dans Flunter : ici tu trouves ce que Flunter ne montre pas.</p>
-  <div class="tiles">
-    {
-      tiles.map((t, i) => (
-        <div class={`tile ${i === 3 ? "dark" : ""}`}>
-          <div class="label">{t}</div>
-          <div class="value">—</div>
-        </div>
-      ))
-    }
+  <p class="sub">Tu continues à travailler dans Flunter : ici, tu trouves ce que Flunter ne montre pas, dont l'avis des clients sur tes rendez-vous.</p>
+
+  <div class="tabs">
+    <a href="?periode=jour" class={period === "day" ? "active" : ""}>Aujourd'hui</a>
+    <a href="?periode=semaine" class={period === "week" ? "active" : ""}>Cette semaine</a>
+    <a href="?periode=mois" class={period === "month" ? "active" : ""}>Ce mois-ci</a>
   </div>
-  <p class="muted" style="font-size:13px">Les chiffres arrivent avec la connexion à Flunter.</p>
+
+  <div class="tiles">
+    <div class="tile">
+      <div class="label">Appels</div>
+      <div class="value">{fmtInt(me.calls)}</div>
+    </div>
+    <div class="tile">
+      <div class="label">Décrochés</div>
+      <div class="value">{fmtInt(me.answered)}</div>
+      <div class="hint">{pct(me.answered, me.calls)} des appels</div>
+    </div>
+    <div class="tile">
+      <div class="label">Temps d'appel</div>
+      <div class="value">{frDuration(me.talk_s)}</div>
+    </div>
+    <div class="tile dark">
+      <div class="label">Rendez-vous pris</div>
+      <div class="value">{fmtInt(me.meetings)}</div>
+      <div class="hint">{pct(me.meetings, me.answered)} des décrochés</div>
+    </div>
+    <div class="tile">
+      <div class="label">Qualifiés et honorés</div>
+      <div class="value">{fmtInt(me.qualified_attended)}</div>
+      <div class="hint">{fmtInt(me.no_shows)} no-show</div>
+    </div>
+  </div>
+
+  {
+    meMonth.monthly_goal ? (
+      <div class="card">
+        <div class="spread">
+          <strong>Objectif du mois : {meMonth.monthly_goal} rendez-vous</strong>
+          <span class="muted">
+            {meMonth.meetings} / {meMonth.monthly_goal}
+            {rank > 0 && period === "month" && <> · {rank}e au classement</>}
+          </span>
+        </div>
+        <div class="progress" style="margin-top:10px">
+          <span style={`width:${Math.min(100, (meMonth.meetings / meMonth.monthly_goal) * 100)}%`} />
+        </div>
+      </div>
+    ) : null
+  }
+
+  <h2>Mes derniers rendez-vous et l'avis du client</h2>
+  {
+    meetings.length ? (
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Rendez-vous</th>
+              <th>Client</th>
+              <th>Contact</th>
+              <th>Statut</th>
+              <th>Qualification</th>
+              <th>Présence</th>
+            </tr>
+          </thead>
+          <tbody>
+            {meetings.map((m) => {
+              const q = qualificationLabel(m);
+              const a = attendanceLabel(m, now);
+              return (
+                <tr>
+                  <td style="white-space:nowrap">{frDateTime(m.meeting_at, m.timezone)}</td>
+                  <td>{m.client_name}</td>
+                  <td>
+                    {prospectName(m)}
+                    {m.company && <span class="muted"> · {m.company}</span>}
+                  </td>
+                  <td>
+                    <span class={`badge ${STATUS_BADGE[m.status]}`}>{STATUS_LABEL[m.status]}</span>
+                  </td>
+                  <td>
+                    {m.status === "cancelled" ? "—" : <span class={`badge ${q.badge}`}>{q.text}</span>}
+                    {m.qualification_reason && <div class="muted" style="font-size:12.5px;margin-top:3px">{m.qualification_reason}</div>}
+                  </td>
+                  <td>
+                    <span class={`badge ${a.badge}`}>{a.text}</span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    ) : (
+      <div class="card muted">Pas encore de rendez-vous à ton nom.</div>
+    )
+  }
 </AppLayout>

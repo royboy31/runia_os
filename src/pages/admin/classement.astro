@@ -1,0 +1,43 @@
+---
+// Leaderboard for any of the last 12 months, and each setter's monthly goal.
+import { env } from "cloudflare:workers";
+import AppLayout from "../../layouts/AppLayout.astro";
+import Leaderboard from "../../components/Leaderboard.astro";
+import { setSetterGoal, setterStats } from "../../lib/team.ts";
+import { listUsers } from "../../lib/admin.ts";
+import { field } from "../../lib/http.ts";
+import { frMonth, lastMonths, monthRange } from "../../lib/time.ts";
+
+let ok = "";
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const setters = await listUsers(env.DB, { staffOnly: true });
+  const target = setters.find((u) => u.id === field(form, "user") && u.role === "setter");
+  if (target) {
+    const raw = field(form, "goal");
+    await setSetterGoal(env.DB, target.id, raw === "" ? null : Number(raw));
+    ok = `Objectif de ${target.name} enregistré.`;
+  }
+}
+const months = lastMonths(12);
+const month = months.includes(Astro.url.searchParams.get("mois") ?? "") ? Astro.url.searchParams.get("mois")! : months[0];
+const rows = await setterStats(env.DB, monthRange(month));
+---
+
+<AppLayout title="Classement">
+  <h1>Classement</h1>
+  <p class="sub">Les chiffres de chaque commercial et son objectif mensuel (en rendez-vous). Les commerciaux voient ce classement pour le mois en cours.</p>
+  {ok && <div class="flash ok">{ok}</div>}
+  <div class="toolbar">
+    <form method="get">
+      <div>
+        <label for="mois">Mois</label>
+        <select id="mois" name="mois">
+          {months.map((m) => <option value={m} selected={m === month}>{frMonth(m)}</option>)}
+        </select>
+      </div>
+      <button class="btn secondary" type="submit">Afficher</button>
+    </form>
+  </div>
+  <Leaderboard rows={rows} editGoals />
+</AppLayout>

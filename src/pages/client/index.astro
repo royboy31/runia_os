@@ -4,19 +4,31 @@ import { env } from "cloudflare:workers";
 import AppLayout from "../../layouts/AppLayout.astro";
 import { clientScope } from "../../lib/client-scope.ts";
 import { frDate } from "../../lib/http.ts";
+import { currentMonth, frDateTime, frMonth, monthRange } from "../../lib/time.ts";
+import { prospectName } from "../../lib/meetings.ts";
+import { fmtInt } from "../../lib/labels.ts";
 
 const scope = clientScope(env.DB, Astro.locals.user);
 const client = await scope.client();
 if (!client) return new Response("Cet espace client n'est plus actif. Contacte Runia.", { status: 403 });
-const steps = await scope.missionSteps();
-const currentIndex = steps.findIndex((s) => !s.done_at);
 
-// Filled from Lemlist and Flunter in the next blocks; "—" until then.
+const month = currentMonth();
+const range = monthRange(month);
+const [steps, phone, email, upcoming, past] = await Promise.all([
+  scope.missionSteps(),
+  scope.phoneTotals(range),
+  scope.emailTotals(range),
+  scope.meetings({ when: "upcoming", limit: 5 }),
+  scope.meetings({ when: "past", limit: 100 }),
+]);
+const currentIndex = steps.findIndex((s) => !s.done_at);
+const toQualify = past.filter((m) => m.status !== "cancelled" && (m.qualification === null || m.attendance === null)).length;
+
 const tiles = [
-  { label: "Rendez-vous pris", value: "—", dark: true },
-  { label: "Appels", value: "—" },
-  { label: "E-mails envoyés", value: "—" },
-  { label: "Réponses", value: "—" },
+  { label: "Rendez-vous pris", value: phone.meetings, dark: true },
+  { label: "Appels", value: phone.calls, hint: `${fmtInt(phone.answered)} décrochés` },
+  { label: "E-mails envoyés", value: email.sent, hint: `${fmtInt(email.opened)} personnes les ont ouverts` },
+  { label: "Réponses", value: email.replied, hint: `${fmtInt(email.interested)} intéressées` },
 ];
 ---
 
@@ -38,16 +50,65 @@ const tiles = [
     </div>
   </div>
 
-  <h2>Ce mois-ci</h2>
+  {
+    toQualify > 0 && (
+      <div class="flash ok spread">
+        <span>
+          <strong>{toQualify}</strong> rendez-vous passé{toQualify > 1 ? "s" : ""} attend{toQualify > 1 ? "ent" : ""} ton avis (qualifié ? présent ?).
+        </span>
+        <a class="btn small" href="/client/rendez-vous?vue=passes">Donner mon avis</a>
+      </div>
+    )
+  }
+
+  <h2>Ce mois-ci <span class="muted" style="font-weight:500">· {frMonth(month)}</span></h2>
   <div class="tiles">
     {
       tiles.map((t) => (
         <div class={`tile ${t.dark ? "dark" : ""}`}>
           <div class="label">{t.label}</div>
-          <div class="value">{t.value}</div>
+          <div class="value">{fmtInt(t.value)}</div>
+          {t.hint && <div class="hint">{t.hint}</div>}
         </div>
       ))
     }
   </div>
-  <p class="muted" style="font-size:13px">Les chiffres arrivent avec la connexion à Lemlist et à Flunter.</p>
+
+  <div class="spread">
+    <h2>Prochains rendez-vous</h2>
+    <a href="/client/rendez-vous">Tous les rendez-vous →</a>
+  </div>
+  {
+    upcoming.length ? (
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Contact</th>
+              <th>Entreprise</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {upcoming.map((m) => (
+              <tr>
+                <td style="white-space:nowrap">
+                  <strong>{frDateTime(m.meeting_at, m.timezone)}</strong>
+                  {m.status === "moved" && <span class="badge warn" style="margin-left:6px">Déplacé</span>}
+                </td>
+                <td>{prospectName(m)}</td>
+                <td>{m.company ?? "—"}</td>
+                <td style="text-align:right">
+                  <a href={`/client/rendez-vous/${m.id}`}>Voir</a>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : (
+      <div class="card muted">Aucun rendez-vous à venir pour le moment.</div>
+    )
+  }
 </AppLayout>

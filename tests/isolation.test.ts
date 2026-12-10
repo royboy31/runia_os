@@ -1,24 +1,17 @@
-// Client isolation: client A must never see client B's data, nor unattributed events.
-// Every method of clientScope needs a test here.
+// Client isolation: client A must never see client B's data, nor unattributed calls.
+// Every method of clientScope needs a test here. Uses fictitious demo data only.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createTestDb } from "./d1-shim.ts";
-import type { Db } from "../src/lib/db.ts";
 import { clientScope, ForbiddenScope } from "../src/lib/client-scope.ts";
 import { createClient, inviteUser, setMissionStepDone, listMissionSteps } from "../src/lib/admin.ts";
 import { getSessionUser, login, setPasswordWithToken } from "../src/lib/auth.ts";
+import { seedDemo } from "../src/lib/demo.ts";
+import { lastMonths, monthRange, currentMonth, daysRange, addDays, localDate } from "../src/lib/time.ts";
+import { MeetingError } from "../src/lib/meetings.ts";
 
 const PW = "correct horse battery";
-
-async function addEvent(db: Db, clientId: string | null, externalId: string) {
-  const id = crypto.randomUUID();
-  await db
-    .prepare("INSERT INTO provider_events (id, provider, external_id, client_id, type, occurred_at, payload) VALUES (?, 'flunter', ?, ?, 'call', ?, '{}')")
-    .bind(id, externalId, clientId, new Date().toISOString())
-    .run();
-  return id;
-}
 
 async function setup() {
   const db = createTestDb();
@@ -35,16 +28,17 @@ async function setup() {
     await setPasswordWithToken(db, inv.token, "invite", PW);
     users[email] = await getSessionUser(db, (await login(db, email, PW))!.token);
   }
-  const eventA = await addEvent(db, a, "call-a");
-  const eventB = await addEvent(db, b, "call-b");
-  const unattributed = await addEvent(db, null, "call-unknown");
-  return { db, a, b, users, eventA, eventB, unattributed };
+  await seedDemo(db, a);
+  await seedDemo(db, b);
+  return { db, a, b, A: clientScope(db, users["a@a.test"]), B: clientScope(db, users["b@b.test"]), users };
 }
 
+const ids = <T extends { id: string }>(rows: T[]) => new Set(rows.map((r) => r.id));
+
 test("the scope's client id comes from the session user", async () => {
-  const { db, a, b, users } = await setup();
-  assert.equal(clientScope(db, users["a@a.test"]).clientId, a);
-  assert.equal(clientScope(db, users["b@b.test"]).clientId, b);
+  const { a, b, A, B } = await setup();
+  assert.equal(A.clientId, a);
+  assert.equal(B.clientId, b);
 });
 
 test("admins, setters and anonymous visitors cannot get a client scope", async () => {
@@ -54,50 +48,81 @@ test("admins, setters and anonymous visitors cannot get a client scope", async (
   assert.throws(() => clientScope(db, null), ForbiddenScope);
 });
 
-test("client() returns only the user's own client", async () => {
-  const { db, users } = await setup();
-  assert.equal((await clientScope(db, users["a@a.test"]).client())?.name, "Client A");
-  assert.equal((await clientScope(db, users["b@b.test"]).client())?.name, "Client B");
+test("client() returns only the user's own client, and nothing once archived", async () => {
+  const { db, a, A, B } = await setup();
+  assert.equal((await A.client())?.name, "Client A");
+  assert.equal((await B.client())?.name, "Client B");
+  await db.prepare("UPDATE clients SET status = 'archived' WHERE id = ?").bind(a).run();
+  assert.equal(await A.client(), null);
 });
 
 test("missionSteps() returns only the user's own timeline", async () => {
-  const { db, a, b, users } = await setup();
+  const { db, b, A } = await setup();
   const stepB = (await listMissionSteps(db, b))[0];
   await setMissionStepDone(db, b, stepB.id, true);
-  const seenByA = await clientScope(db, users["a@a.test"]).missionSteps();
+  const seenByA = await A.missionSteps();
   assert.equal(seenByA.length, 6);
   assert.ok(seenByA.every((s) => s.done_at === null), "A does not see B's ticked step");
-  assert.ok(!seenByA.some((s) => s.id === stepB.id));
-  // Ticking a step with the wrong client id does nothing.
-  await setMissionStepDone(db, a, stepB.id, false);
+  await setMissionStepDone(db, (await A.client())!.id, stepB.id, false); // wrong client: no effect
   assert.ok((await listMissionSteps(db, b))[0].done_at);
 });
 
-test("events() never returns another client's or unattributed events", async () => {
-  const { db, users, eventA, eventB, unattributed } = await setup();
-  const ids = (await clientScope(db, users["a@a.test"]).events()).map((e) => e.id);
-  assert.deepEqual(ids, [eventA]);
-  assert.ok(!ids.includes(eventB));
-  assert.ok(!ids.includes(unattributed));
-  assert.deepEqual((await clientScope(db, users["a@a.test"]).events({ provider: "flunter" })).map((e) => e.id), [eventA]);
-  assert.deepEqual(await clientScope(db, users["a@a.test"]).events({ provider: "lemlist" }), []);
+test("meetings() and meeting(id) never return another client's meetings (URL tampering)", async () => {
+  const { a, A, B } = await setup();
+  const mine = await A.meetings({ when: "all" });
+  const theirs = await B.meetings({ when: "all" });
+  assert.ok(mine.length > 0 && theirs.length > 0);
+  assert.ok(mine.every((m) => m.client_id === a));
+  for (const id of ids(theirs)) assert.ok(!ids(mine).has(id));
+  assert.equal((await A.meeting(mine[0].id))?.id, mine[0].id);
+  assert.equal(await A.meeting(theirs[0].id), null);
 });
 
-test("event(id) with another client's id returns nothing (URL tampering)", async () => {
-  const { db, users, eventA, eventB, unattributed } = await setup();
-  const scopeA = clientScope(db, users["a@a.test"]);
-  assert.equal((await scopeA.event(eventA))?.id, eventA);
-  assert.equal(await scopeA.event(eventB), null);
-  assert.equal(await scopeA.event(unattributed), null);
+test("setMeetingFeedback() cannot change another client's meeting", async () => {
+  const { A, B } = await setup();
+  const theirs = (await B.meetings({ when: "past" })).find((m) => m.status !== "cancelled")!;
+  await assert.rejects(() => A.setMeetingFeedback(theirs.id, { qualification: "not_qualified", reason: "x", attendance: "no_show", note: "" }), MeetingError);
+  assert.deepEqual(await B.meeting(theirs.id), theirs);
 });
 
-test("an archived client's users see nothing", async () => {
-  const { db, a, users } = await setup();
-  await db.prepare("UPDATE clients SET status = 'archived' WHERE id = ?").bind(a).run();
-  assert.equal(await clientScope(db, users["a@a.test"]).client(), null);
+test("prospectHistory() returns nothing for another client's prospect", async () => {
+  const { A, B } = await setup();
+  const theirs = (await B.meetings({ when: "all" }))[0];
+  assert.ok((await B.prospectHistory(theirs.prospect_id)).length > 0);
+  assert.deepEqual(await A.prospectHistory(theirs.prospect_id), []);
 });
 
-test("the same provider event stored twice is kept once", async () => {
-  const { db, a } = await setup();
-  await assert.rejects(() => addEvent(db, a, "call-a"), /UNIQUE/);
+test("followUps() returns only the user's own lists", async () => {
+  const { A, B } = await setup();
+  for (const kind of ["callback", "email_request"] as const) {
+    const mine = await A.followUps(kind);
+    assert.ok(mine.length > 0);
+    for (const id of ids(await B.followUps(kind))) assert.ok(!ids(mine).has(id));
+  }
+});
+
+test("totals, months and calls per day count only the user's own client, never unattributed calls", async () => {
+  const { db, a, b, A } = await setup();
+  const range = daysRange(addDays(localDate(new Date()), -90), localDate(new Date()));
+  const ownCalls = (await db.prepare("SELECT count(*) AS n FROM calls WHERE client_id = ? AND called_at >= ? AND called_at < ?").bind(a, range.from, range.to).first<{ n: number }>())!.n;
+  const unattributed = (await db.prepare("SELECT count(*) AS n FROM calls WHERE client_id IS NULL").first<{ n: number }>())!.n;
+  assert.ok(unattributed > 0);
+  assert.equal((await A.phoneTotals(range)).calls, ownCalls);
+  const perDay = await A.callsPerDay(range);
+  assert.equal(perDay.reduce((s, d) => s + d.calls, 0), ownCalls);
+
+  const ownSent = (await db.prepare("SELECT count(*) AS n FROM email_events WHERE client_id = ? AND type = 'sent'").bind(a).first<{ n: number }>())!.n;
+  assert.equal((await A.emailTotals({ from: "2000-01-01T00:00:00Z", to: "2100-01-01T00:00:00Z" })).sent, ownSent);
+  const months = lastMonths(6);
+  assert.equal((await A.monthlyTotals(months)).reduce((s, m) => s + m.sent, 0), ownSent);
+  // A campaign id of client B gives A nothing.
+  const campaignB = (await clientScope(db, { id: "x", email: "x", name: "x", role: "client", clientId: b }).campaigns())[0].id;
+  assert.equal((await A.emailTotals(monthRange(currentMonth()), campaignB)).sent, 0);
+});
+
+test("campaigns() returns only the user's own Lemlist campaigns", async () => {
+  const { A, B } = await setup();
+  const mine = await A.campaigns();
+  assert.equal(mine.length, 2);
+  for (const c of await B.campaigns()) assert.ok(!mine.some((m) => m.id === c.id));
 });

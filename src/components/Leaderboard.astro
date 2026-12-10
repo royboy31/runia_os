@@ -1,0 +1,79 @@
+---
+// Team leaderboard for a month. Admins can edit each setter's monthly goal.
+import type { SetterStats } from "../lib/team.ts";
+import { POINTS_PER_MEETING } from "../lib/team.ts";
+import { frDuration } from "../lib/time.ts";
+import { fmtInt } from "../lib/labels.ts";
+
+interface Props {
+  rows: SetterStats[];
+  meId?: string;
+  editGoals?: boolean;
+}
+const { rows, meId, editGoals = false } = Astro.props;
+const medal = ["🥇", "🥈", "🥉"];
+---
+
+{
+  rows.length ? (
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th />
+            <th>Commercial</th>
+            <th>Points</th>
+            <th>RDV pris</th>
+            <th>Qualifiés et honorés</th>
+            <th>Appels</th>
+            <th>Décrochés</th>
+            <th>Temps d'appel</th>
+            <th>Objectif du mois</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr style={r.user_id === meId ? "background:#fff7ed" : ""}>
+              <td class="rank">{medal[i] ?? i + 1}</td>
+              <td>
+                <strong>{r.name}</strong>
+                {r.user_id === meId && <span class="badge info" style="margin-left:6px">Toi</span>}
+              </td>
+              <td>
+                <strong>{fmtInt(r.points)}</strong>
+              </td>
+              <td>{fmtInt(r.meetings)}</td>
+              <td>{fmtInt(r.qualified_attended)}</td>
+              <td>{fmtInt(r.calls)}</td>
+              <td>{fmtInt(r.answered)}</td>
+              <td style="white-space:nowrap">{frDuration(r.talk_s)}</td>
+              <td style="min-width:140px">
+                {editGoals ? (
+                  <form method="post" class="inline" style="display:flex;gap:6px;align-items:center">
+                    <input type="hidden" name="user" value={r.user_id} />
+                    <input name="goal" type="number" min="0" max="1000" value={r.monthly_goal ?? ""} placeholder="—" style="width:70px;margin:0;padding:6px 8px" />
+                    <button class="btn small secondary" type="submit">OK</button>
+                  </form>
+                ) : r.monthly_goal ? (
+                  <>
+                    <div class="muted" style="font-size:12.5px;margin-bottom:4px">
+                      {r.meetings} / {r.monthly_goal} RDV
+                    </div>
+                    <div class="progress">
+                      <span style={`width:${Math.min(100, (r.meetings / r.monthly_goal) * 100)}%`} />
+                    </div>
+                  </>
+                ) : (
+                  <span class="muted">—</span>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ) : (
+    <div class="card muted">Aucun commercial actif pour le moment.</div>
+  )
+}
+<p class="muted" style="font-size:13px">1 rendez-vous pris = {POINTS_PER_MEETING} points (règle provisoire, à confirmer par Runia). Les rendez-vous annulés ne comptent pas.</p>

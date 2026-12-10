@@ -1,0 +1,140 @@
+// Meetings, À traiter, leaderboard, billable count and time handling. Fictitious data only.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createTestDb } from "./d1-shim.ts";
+import { createClient, inviteUser } from "../src/lib/admin.ts";
+import { seedDemo, clearDemo } from "../src/lib/demo.ts";
+import {
+  attributeCall,
+  confirmMeeting,
+  dismissProspect,
+  isBillable,
+  listMeetings,
+  listToTriage,
+  listUnattributedCalls,
+  MeetingError,
+  setMeetingFeedback,
+  updateMeetingSchedule,
+} from "../src/lib/meetings.ts";
+import { clientsOverview, setterStats, POINTS_PER_MEETING } from "../src/lib/team.ts";
+import { monthRange, zonedToUtc, currentMonth, tomorrowRange, periodRange, lastMonths } from "../src/lib/time.ts";
+
+async function setup() {
+  const db = createTestDb();
+  const a = await createClient(db, { name: "Client A" });
+  const { userId: setter } = await inviteUser(db, { email: "setter@runia.test", name: "Setter", role: "setter" });
+  const summary = await seedDemo(db, a);
+  return { db, a, setter, summary };
+}
+
+test("time zones: Brussels winter/summer offsets and month boundaries", () => {
+  assert.equal(zonedToUtc("2026-12-15", "14:30"), "2026-12-15T13:30:00.000Z");
+  assert.equal(zonedToUtc("2026-07-15", "14:30"), "2026-07-15T12:30:00.000Z");
+  assert.equal(zonedToUtc("2026-12-15", "14:30", "Europe/London"), "2026-12-15T14:30:00.000Z");
+  assert.deepEqual(monthRange("2026-12"), { from: "2026-11-30T23:00:00.000Z", to: "2026-12-31T23:00:00.000Z" });
+  assert.deepEqual(lastMonths(3, new Date("2026-01-10T12:00:00Z")), ["2026-01", "2025-12", "2025-11"]);
+  const w = periodRange("week", new Date("2026-12-10T12:00:00Z")); // a Thursday
+  assert.equal(w.from, "2026-12-06T23:00:00.000Z"); // Monday 7 Dec, 00:00 Brussels
+  assert.throws(() => zonedToUtc("15/12/2026", "14:30"));
+});
+
+test("demo data covers every screen and can be removed", async () => {
+  const { db, a, summary } = await setup();
+  assert.ok(summary.meetings >= 10 && summary.calls > 100 && summary.followUps > 0 && summary.emailEvents > 50);
+  assert.ok((await listToTriage(db)).length > 0, "some interested leads to triage");
+  assert.ok((await listUnattributedCalls(db)).length > 0, "some calls to attribute");
+  assert.ok((await listMeetings(db, { range: tomorrowRange() })).length >= 1, "meetings tomorrow");
+  await clearDemo(db, a);
+  for (const t of ["prospects", "email_events", "calls", "meetings", "follow_ups"]) {
+    assert.equal((await db.prepare(`SELECT count(*) AS n FROM ${t}`).first<{ n: number }>())!.n, 0, t);
+  }
+});
+
+test("client feedback: 'pas qualifié' needs a reason, attendance only once the meeting is past", async () => {
+  const { db, a } = await setup();
+  const past = (await listMeetings(db, { clientId: a, when: "past" })).find((m) => m.status !== "cancelled")!;
+  const upcoming = (await listMeetings(db, { clientId: a, when: "upcoming" }))[0];
+  await assert.rejects(() => setMeetingFeedback(db, a, past.id, { qualification: "not_qualified", reason: "  ", attendance: "", note: "" }), MeetingError);
+  await assert.rejects(() => setMeetingFeedback(db, a, upcoming.id, { qualification: "", reason: "", attendance: "no_show", note: "" }), /passé/);
+  await setMeetingFeedback(db, a, past.id, { qualification: "qualified", reason: "ignored", attendance: "attended", note: " Super " });
+  const m = (await listMeetings(db, { clientId: a, when: "all" })).find((x) => x.id === past.id)!;
+  assert.equal(m.qualification_reason, null);
+  assert.equal(m.client_note, "Super");
+  assert.ok(isBillable(m));
+  // Unknown attendance is not a no-show, and not billable.
+  await setMeetingFeedback(db, a, past.id, { qualification: "qualified", reason: "", attendance: "", note: "" });
+  const m2 = (await listMeetings(db, { clientId: a, when: "all" })).find((x) => x.id === past.id)!;
+  assert.equal(m2.attendance, null);
+  assert.ok(!isBillable(m2));
+});
+
+test("the database refuses 'pas qualifié' without a reason even outside the app", async () => {
+  const { db, a } = await setup();
+  const m = (await listMeetings(db, { clientId: a, when: "past" }))[0];
+  await assert.rejects(() => db.prepare("UPDATE meetings SET qualification = 'not_qualified', qualification_reason = NULL WHERE id = ?").bind(m.id).run(), /CHECK/);
+});
+
+test("À traiter: confirming a meeting removes the lead, a second confirmation is refused", async () => {
+  const { db, a, setter } = await setup();
+  const before = await listToTriage(db);
+  const lead = before[0];
+  const input = { prospectId: lead.prospect_id, date: "2027-01-12", time: "10:30", timezone: "Europe/Brussels" };
+  const id = await confirmMeeting(db, setter, input);
+  await assert.rejects(() => confirmMeeting(db, setter, input), /déjà/);
+  const after = await listToTriage(db);
+  assert.equal(after.length, before.length - 1);
+  const m = (await listMeetings(db, { clientId: a, when: "all" })).find((x) => x.id === id)!;
+  assert.equal(m.meeting_at, "2027-01-12T09:30:00.000Z");
+  assert.equal(m.setter_user_id, setter);
+  assert.equal(m.client_id, a, "client comes from the prospect, not from the form");
+  // Cancelling the meeting puts the lead back in the queue; dismissing takes it out.
+  await updateMeetingSchedule(db, id, { status: "cancelled" });
+  assert.equal((await listToTriage(db)).length, before.length);
+  await dismissProspect(db, lead.prospect_id);
+  assert.equal((await listToTriage(db)).length, before.length - 1);
+  await assert.rejects(() => confirmMeeting(db, setter, { ...input, timezone: "Mars/Olympus" }), /Fuseau/);
+});
+
+test("moving a meeting keeps its time zone", async () => {
+  const { db, a } = await setup();
+  const m = (await listMeetings(db, { clientId: a, when: "upcoming" }))[0];
+  await updateMeetingSchedule(db, m.id, { status: "moved", date: "2027-02-01", time: "09:00" });
+  const moved = (await listMeetings(db, { clientId: a, when: "all" })).find((x) => x.id === m.id)!;
+  assert.equal(moved.status, "moved");
+  assert.equal(moved.meeting_at, "2027-02-01T08:00:00.000Z");
+});
+
+test("leaderboard: points per meeting, sorted, cancelled meetings left out", async () => {
+  const { db } = await setup();
+  const range = { from: "2000-01-01T00:00:00Z", to: "2100-01-01T00:00:00Z" };
+  const rows = await setterStats(db, range);
+  const demo = rows.filter((r) => r.name.includes("démo"));
+  assert.equal(demo.length, 3);
+  for (const r of rows) assert.equal(r.points, r.meetings * POINTS_PER_MEETING);
+  for (let i = 1; i < rows.length; i++) assert.ok(rows[i - 1].points >= rows[i].points);
+  const total = rows.reduce((s, r) => s + r.meetings, 0);
+  const notCancelled = (await db.prepare("SELECT count(*) AS n FROM meetings WHERE status <> 'cancelled'").first<{ n: number }>())!.n;
+  assert.equal(total, notCancelled);
+});
+
+test("billable = qualified AND attended, per client and month", async () => {
+  const { db, a } = await setup();
+  const range = { from: "2000-01-01T00:00:00Z", to: "2100-01-01T00:00:00Z" };
+  const row = (await clientsOverview(db, range, new Date().toISOString())).find((c) => c.id === a)!;
+  const all = await listMeetings(db, { clientId: a, when: "all" });
+  assert.equal(row.billable, all.filter(isBillable).length);
+  assert.equal(row.no_shows, all.filter((m) => m.status !== "cancelled" && m.attendance === "no_show").length);
+  assert.ok(row.billable > 0 && row.to_qualify > 0);
+  assert.ok((await clientsOverview(db, monthRange(currentMonth()), new Date().toISOString())).length === 1);
+});
+
+test("an unattributed call is attributed once, then shows for that client", async () => {
+  const { db, a } = await setup();
+  const call = (await listUnattributedCalls(db))[0];
+  await attributeCall(db, call.id, a);
+  await assert.rejects(() => attributeCall(db, call.id, a), /déjà/);
+  const other = (await listUnattributedCalls(db))[0];
+  await assert.rejects(() => attributeCall(db, other.id, "no-such-client"), /introuvable/);
+  assert.equal((await db.prepare("SELECT client_id FROM calls WHERE id = ?").bind(call.id).first<{ client_id: string }>())!.client_id, a);
+});

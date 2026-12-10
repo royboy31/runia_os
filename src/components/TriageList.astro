@@ -1,0 +1,103 @@
+---
+// "À traiter": Lemlist leads marked interested. A setter confirms a real booking (date, time,
+// time zone) or removes the lead. The client always comes from the lead, never from the form.
+import { env } from "cloudflare:workers";
+import { confirmMeeting, dismissProspect, listToTriage, MeetingError, prospectName } from "../lib/meetings.ts";
+import { field, frDate } from "../lib/http.ts";
+import { frDateTime, MEETING_TIMEZONES, addDays, localDate } from "../lib/time.ts";
+
+const user = Astro.locals.user!;
+let error = "";
+let ok = "";
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const action = field(form, "action");
+  const prospectId = field(form, "prospect");
+  const lead = (await listToTriage(env.DB)).find((l) => l.prospect_id === prospectId);
+  try {
+    if (!lead) throw new MeetingError("Ce lead n'est plus dans la liste.");
+    if (action === "confirm") {
+      await confirmMeeting(env.DB, user.id, { prospectId, date: field(form, "date"), time: field(form, "time"), timezone: field(form, "tz") });
+      ok = `Rendez-vous enregistré pour ${lead.client_name} avec ${prospectName(lead)}.`;
+    } else if (action === "dismiss") {
+      await dismissProspect(env.DB, prospectId);
+      ok = `${prospectName(lead)} est retiré de la liste.`;
+    }
+  } catch (e) {
+    if (!(e instanceof MeetingError)) throw e;
+    error = e.message;
+  }
+}
+const leads = await listToTriage(env.DB);
+const tomorrow = addDays(localDate(new Date()), 1);
+---
+
+{error && <div class="flash error">{error}</div>}
+{ok && <div class="flash ok">{ok}</div>}
+{
+  leads.length ? (
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Intéressé le</th>
+            <th>Client</th>
+            <th>Contact</th>
+            <th>Téléphone</th>
+            <th>Campagne</th>
+            <th style="min-width:280px">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {leads.map((l) => (
+            <tr>
+              <td style="white-space:nowrap">{frDate(l.interested_at)}</td>
+              <td>
+                <strong>{l.client_name}</strong>
+              </td>
+              <td>
+                {prospectName(l)}
+                <div class="muted" style="font-size:12.5px">{[l.job_title, l.company].filter(Boolean).join(" · ") || "—"}</div>
+                {l.email && <div class="muted" style="font-size:12.5px">{l.email}</div>}
+              </td>
+              <td style="white-space:nowrap">{l.phone ? <a href={`tel:${l.phone.replace(/\s/g, "")}`}>{l.phone}</a> : "—"}</td>
+              <td>{l.campaign ?? "—"}</td>
+              <td>
+                <details>
+                  <summary class="btn small">Rendez-vous pris</summary>
+                  <form method="post" style="margin-top:10px">
+                    <input type="hidden" name="action" value="confirm" />
+                    <input type="hidden" name="prospect" value={l.prospect_id} />
+                    <div class="row" style="grid-template-columns:1fr 1fr">
+                      <div>
+                        <label>Date</label>
+                        <input type="date" name="date" required min={localDate(new Date())} value={tomorrow} />
+                      </div>
+                      <div>
+                        <label>Heure</label>
+                        <input type="time" name="time" required value="10:00" />
+                      </div>
+                    </div>
+                    <label>Fuseau horaire</label>
+                    <select name="tz">
+                      {MEETING_TIMEZONES.map((tz) => <option value={tz}>{tz.replace("_", " ")}</option>)}
+                    </select>
+                    <button class="btn small" type="submit">Confirmer pour {l.client_name}</button>
+                  </form>
+                </details>
+                <form method="post" class="inline">
+                  <input type="hidden" name="action" value="dismiss" />
+                  <input type="hidden" name="prospect" value={l.prospect_id} />
+                  <button class="btn small secondary" type="submit" style="margin-top:6px">Retirer (pas de RDV)</button>
+                </form>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ) : (
+    <div class="card muted">Rien à traiter : aucun lead intéressé en attente.</div>
+  )
+}
+<p class="muted" style="font-size:13px">Confirme ici uniquement un rendez-vous réellement pris dans l'agenda du client. Un lead « intéressé » n'est pas un rendez-vous.</p>

@@ -1,0 +1,348 @@
+// Meetings, prospect history, follow-up lists and the setters' "À traiter" queue.
+// Functions that read one client's data take the client id explicitly: client pages call them
+// only through clientScope() (session client), admin and setter pages call them directly.
+
+import type { Db } from "./db.ts";
+import { nowIso } from "./db.ts";
+import { isValidTimezone, zonedToUtc, type Range } from "./time.ts";
+
+export class MeetingError extends Error {}
+
+export type Qualification = "qualified" | "not_qualified";
+export type Attendance = "attended" | "no_show";
+
+export interface MeetingRow {
+  id: string;
+  client_id: string;
+  client_name: string;
+  prospect_id: string;
+  first_name: string | null;
+  last_name: string | null;
+  company: string | null;
+  email: string | null;
+  phone: string | null;
+  job_title: string | null;
+  setter_name: string | null;
+  setter_user_id: string | null;
+  source: string;
+  call_at: string | null;
+  meeting_at: string;
+  timezone: string;
+  status: "active" | "moved" | "cancelled";
+  qualification: Qualification | null;
+  qualification_reason: string | null;
+  attendance: Attendance | null;
+  client_note: string | null;
+  call_summary: string | null;
+  recording_url: string | null;
+}
+
+const MEETING_SELECT = `
+SELECT m.id, m.client_id, c.name AS client_name, m.prospect_id, p.first_name, p.last_name, p.company, p.email, p.phone, p.job_title,
+       u.name AS setter_name, m.setter_user_id, m.source, m.call_at, m.meeting_at, m.timezone, m.status, m.qualification,
+       m.qualification_reason, m.attendance, m.client_note, m.call_summary, m.recording_url
+  FROM meetings m
+  JOIN prospects p ON p.id = m.prospect_id
+  JOIN clients c ON c.id = m.client_id
+  LEFT JOIN users u ON u.id = m.setter_user_id`;
+
+export const prospectName = (p: { first_name: string | null; last_name: string | null; email?: string | null }) =>
+  [p.first_name, p.last_name].filter(Boolean).join(" ") || p.email || "Contact sans nom";
+
+export const isBillable = (m: Pick<MeetingRow, "status" | "qualification" | "attendance">) =>
+  m.status !== "cancelled" && m.qualification === "qualified" && m.attendance === "attended";
+
+export interface MeetingFilter {
+  clientId?: string;
+  setterUserId?: string;
+  when?: "upcoming" | "past" | "all";
+  range?: Range; // on meeting_at
+  limit?: number;
+}
+
+export async function listMeetings(db: Db, f: MeetingFilter = {}): Promise<MeetingRow[]> {
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (f.clientId) {
+    where.push("m.client_id = ?");
+    params.push(f.clientId);
+  }
+  if (f.setterUserId) {
+    where.push("m.setter_user_id = ?");
+    params.push(f.setterUserId);
+  }
+  if (f.range) {
+    where.push("m.meeting_at >= ? AND m.meeting_at < ?");
+    params.push(f.range.from, f.range.to);
+  }
+  const now = nowIso();
+  if (f.when === "upcoming") {
+    where.push("m.meeting_at >= ? AND m.status <> 'cancelled'");
+    params.push(now);
+  } else if (f.when === "past") {
+    where.push("m.meeting_at < ?");
+    params.push(now);
+  }
+  const order = f.when === "upcoming" ? "m.meeting_at ASC" : "m.meeting_at DESC";
+  params.push(Math.min(Math.max(f.limit ?? 300, 1), 1000));
+  const { results } = await db
+    .prepare(`${MEETING_SELECT} ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY ${order} LIMIT ?`)
+    .bind(...params)
+    .all<MeetingRow>();
+  return results;
+}
+
+export async function getMeeting(db: Db, clientId: string, meetingId: string): Promise<MeetingRow | null> {
+  return db.prepare(`${MEETING_SELECT} WHERE m.id = ? AND m.client_id = ?`).bind(meetingId, clientId).first<MeetingRow>();
+}
+
+/** The client's verdict on a meeting. "Pas qualifié" needs a reason; attendance can stay unknown. */
+export async function setMeetingFeedback(
+  db: Db,
+  clientId: string,
+  meetingId: string,
+  input: { qualification: string; reason: string; attendance: string; note: string },
+): Promise<void> {
+  const q = input.qualification === "qualified" || input.qualification === "not_qualified" ? input.qualification : null;
+  const a = input.attendance === "attended" || input.attendance === "no_show" ? input.attendance : null;
+  const reason = input.reason.trim().slice(0, 500) || null;
+  const note = input.note.trim().slice(0, 2000) || null;
+  if (q === "not_qualified" && !reason) throw new MeetingError("Indique pourquoi le rendez-vous n'est pas qualifié.");
+  const m = await getMeeting(db, clientId, meetingId);
+  if (!m) throw new MeetingError("Rendez-vous introuvable.");
+  if (a && m.meeting_at > nowIso()) throw new MeetingError("La présence s'indique une fois le rendez-vous passé.");
+  await db
+    .prepare(
+      "UPDATE meetings SET qualification = ?, qualification_reason = ?, attendance = ?, client_note = ?, updated_at = ? WHERE id = ? AND client_id = ?",
+    )
+    .bind(q, q === "not_qualified" ? reason : null, a, note, nowIso(), meetingId, clientId)
+    .run();
+}
+
+export interface HistoryItem {
+  at: string;
+  kind: "email" | "call" | "meeting" | "follow_up";
+  label: string;
+  detail: string | null;
+}
+
+const EMAIL_LABELS: Record<string, string> = {
+  sent: "E-mail envoyé",
+  opened: "E-mail ouvert",
+  clicked: "Lien cliqué",
+  replied: "A répondu à l'e-mail",
+  bounced: "E-mail non distribué",
+  interested: "Marqué intéressé",
+  not_interested: "Marqué pas intéressé",
+  unsubscribed: "Désinscrit",
+};
+
+/** Everything that happened with one prospect of one client, newest first. */
+export async function prospectHistory(db: Db, clientId: string, prospectId: string): Promise<HistoryItem[]> {
+  const [emails, calls, meetings, followUps] = await Promise.all([
+    db
+      .prepare(
+        `SELECT e.occurred_at AS at, e.type, e.step, lc.name AS campaign FROM email_events e
+           LEFT JOIN lemlist_campaigns lc ON lc.client_id = e.client_id AND lc.id = e.campaign_id
+          WHERE e.prospect_id = ? AND e.client_id = ? ORDER BY e.occurred_at DESC LIMIT 200`,
+      )
+      .bind(prospectId, clientId)
+      .all<{ at: string; type: string; step: number | null; campaign: string | null }>(),
+    db
+      .prepare("SELECT called_at AS at, answered, duration_s, outcome FROM calls WHERE prospect_id = ? AND client_id = ? ORDER BY called_at DESC LIMIT 200")
+      .bind(prospectId, clientId)
+      .all<{ at: string; answered: number; duration_s: number; outcome: string | null }>(),
+    db
+      .prepare("SELECT created_at AS at, meeting_at, status FROM meetings WHERE prospect_id = ? AND client_id = ?")
+      .bind(prospectId, clientId)
+      .all<{ at: string; meeting_at: string; status: string }>(),
+    db
+      .prepare("SELECT created_at AS at, kind, due_date, reason FROM follow_ups WHERE prospect_id = ? AND client_id = ?")
+      .bind(prospectId, clientId)
+      .all<{ at: string; kind: string; due_date: string | null; reason: string | null }>(),
+  ]);
+  const items: HistoryItem[] = [
+    ...emails.results.map((e) => ({
+      at: e.at,
+      kind: "email" as const,
+      label: EMAIL_LABELS[e.type] ?? e.type,
+      detail: [e.campaign, e.type === "sent" && e.step != null ? `étape ${e.step + 1}` : null].filter(Boolean).join(" · ") || null,
+    })),
+    ...calls.results.map((c) => ({
+      at: c.at,
+      kind: "call" as const,
+      label: c.answered ? "Appel (décroché)" : "Appel (pas de réponse)",
+      detail: [c.answered ? `${Math.max(1, Math.round(c.duration_s / 60))} min` : null, c.outcome].filter(Boolean).join(" · ") || null,
+    })),
+    ...meetings.results.map((m) => ({
+      at: m.at,
+      kind: "meeting" as const,
+      label: m.status === "cancelled" ? "Rendez-vous annulé" : "Rendez-vous pris",
+      detail: null,
+    })),
+    ...followUps.results.map((f) => ({
+      at: f.at,
+      kind: "follow_up" as const,
+      label: f.kind === "callback" ? "À recontacter" : "Demande d'informations par e-mail",
+      detail: [f.due_date ? `à rappeler vers le ${f.due_date.split("-").reverse().join("/")}` : null, f.reason].filter(Boolean).join(" · ") || null,
+    })),
+  ];
+  return items.sort((x, y) => (x.at < y.at ? 1 : -1));
+}
+
+export interface FollowUpRow {
+  id: string;
+  kind: "callback" | "email_request";
+  due_date: string | null;
+  reason: string | null;
+  created_at: string;
+  first_name: string | null;
+  last_name: string | null;
+  company: string | null;
+  email: string | null;
+  phone: string | null;
+}
+
+export async function listFollowUps(db: Db, clientId: string, kind: "callback" | "email_request"): Promise<FollowUpRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT f.id, f.kind, f.due_date, f.reason, f.created_at, p.first_name, p.last_name, p.company, p.email, p.phone
+         FROM follow_ups f JOIN prospects p ON p.id = f.prospect_id
+        WHERE f.client_id = ? AND f.kind = ?
+        ORDER BY ${kind === "callback" ? "coalesce(f.due_date, '9999') ASC" : "f.created_at DESC"} LIMIT 2000`,
+    )
+    .bind(clientId, kind)
+    .all<FollowUpRow>();
+  return results;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Setters: "À traiter" (Lemlist interested leads) and meeting confirmation.
+
+export interface TriageRow {
+  prospect_id: string;
+  client_id: string;
+  client_name: string;
+  first_name: string | null;
+  last_name: string | null;
+  company: string | null;
+  email: string | null;
+  phone: string | null;
+  job_title: string | null;
+  interested_at: string;
+  campaign: string | null;
+}
+
+/**
+ * Leads whose latest Lemlist verdict is "intéressé", not dismissed and without a meeting yet.
+ * An interested lead is not a meeting: it leaves this list only when a setter confirms a real booking.
+ */
+export async function listToTriage(db: Db): Promise<TriageRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT p.id AS prospect_id, p.client_id, c.name AS client_name, p.first_name, p.last_name, p.company, p.email, p.phone, p.job_title,
+              e.occurred_at AS interested_at, lc.name AS campaign
+         FROM email_events e
+         JOIN prospects p ON p.id = e.prospect_id
+         JOIN clients c ON c.id = p.client_id AND c.status = 'active'
+         LEFT JOIN lemlist_campaigns lc ON lc.client_id = e.client_id AND lc.id = e.campaign_id
+        WHERE e.type = 'interested' AND p.dismissed_at IS NULL
+          AND e.occurred_at = (SELECT max(x.occurred_at) FROM email_events x WHERE x.prospect_id = p.id AND x.type = 'interested')
+          AND NOT EXISTS (SELECT 1 FROM email_events n WHERE n.prospect_id = p.id AND n.type = 'not_interested' AND n.occurred_at > e.occurred_at)
+          AND NOT EXISTS (SELECT 1 FROM meetings m WHERE m.prospect_id = p.id AND m.status <> 'cancelled')
+        GROUP BY p.id
+        ORDER BY e.occurred_at DESC LIMIT 300`,
+    )
+    .all<TriageRow>();
+  return results;
+}
+
+/** A setter confirms a meeting booked in the client's calendar. The client comes from the prospect. */
+export async function confirmMeeting(
+  db: Db,
+  setterUserId: string,
+  input: { prospectId: string; date: string; time: string; timezone: string },
+): Promise<string> {
+  if (!isValidTimezone(input.timezone)) throw new MeetingError("Fuseau horaire invalide.");
+  let meetingAt: string;
+  try {
+    meetingAt = zonedToUtc(input.date, input.time, input.timezone);
+  } catch {
+    throw new MeetingError("Indique la date et l'heure du rendez-vous.");
+  }
+  const p = await db
+    .prepare("SELECT p.id, p.client_id FROM prospects p JOIN clients c ON c.id = p.client_id AND c.status = 'active' WHERE p.id = ?")
+    .bind(input.prospectId)
+    .first<{ id: string; client_id: string }>();
+  if (!p) throw new MeetingError("Prospect introuvable.");
+  const id = crypto.randomUUID();
+  const res = await db
+    .prepare(
+      `INSERT OR IGNORE INTO meetings (id, client_id, prospect_id, setter_user_id, source, call_at, meeting_at, timezone)
+       VALUES (?, ?, ?, ?, 'manual', ?, ?, ?)`,
+    )
+    .bind(id, p.client_id, p.id, setterUserId, nowIso(), meetingAt, input.timezone)
+    .run();
+  if (!res.meta.changes) throw new MeetingError("Ce rendez-vous est déjà enregistré.");
+  return id;
+}
+
+export async function dismissProspect(db: Db, prospectId: string): Promise<void> {
+  await db.prepare("UPDATE prospects SET dismissed_at = ? WHERE id = ?").bind(nowIso(), prospectId).run();
+}
+
+/** Admin correction when a meeting is moved or cancelled in the client's calendar (no calendar sync in V1). */
+export async function updateMeetingSchedule(
+  db: Db,
+  meetingId: string,
+  input: { status: string; date?: string; time?: string },
+): Promise<void> {
+  const m = await db.prepare("SELECT timezone FROM meetings WHERE id = ?").bind(meetingId).first<{ timezone: string }>();
+  if (!m) throw new MeetingError("Rendez-vous introuvable.");
+  if (input.status === "cancelled") {
+    await db.prepare("UPDATE meetings SET status = 'cancelled', updated_at = ? WHERE id = ?").bind(nowIso(), meetingId).run();
+    return;
+  }
+  if (input.status === "active") {
+    await db.prepare("UPDATE meetings SET status = 'active', updated_at = ? WHERE id = ?").bind(nowIso(), meetingId).run();
+    return;
+  }
+  if (input.status !== "moved") throw new MeetingError("Statut invalide.");
+  let at: string;
+  try {
+    at = zonedToUtc(input.date ?? "", input.time ?? "", m.timezone);
+  } catch {
+    throw new MeetingError("Indique la nouvelle date et l'heure.");
+  }
+  await db.prepare("UPDATE meetings SET status = 'moved', meeting_at = ?, updated_at = ? WHERE id = ?").bind(at, nowIso(), meetingId).run();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Admin: calls not attributed to a client ("À attribuer").
+
+export async function listUnattributedCalls(db: Db) {
+  const { results } = await db
+    .prepare(
+      `SELECT k.id, k.called_at, k.campaign_label, k.contact_label, k.answered, k.duration_s, k.outcome, u.name AS setter_name
+         FROM calls k LEFT JOIN users u ON u.id = k.setter_user_id
+        WHERE k.client_id IS NULL ORDER BY k.called_at DESC LIMIT 500`,
+    )
+    .all<{
+      id: string;
+      called_at: string;
+      campaign_label: string | null;
+      contact_label: string | null;
+      answered: number;
+      duration_s: number;
+      outcome: string | null;
+      setter_name: string | null;
+    }>();
+  return results;
+}
+
+export async function attributeCall(db: Db, callId: string, clientId: string): Promise<void> {
+  const c = await db.prepare("SELECT 1 FROM clients WHERE id = ? AND status = 'active'").bind(clientId).first();
+  if (!c) throw new MeetingError("Client introuvable.");
+  const res = await db.prepare("UPDATE calls SET client_id = ? WHERE id = ? AND client_id IS NULL").bind(clientId, callId).run();
+  if (!res.meta.changes) throw new MeetingError("Cet appel est déjà attribué.");
+}

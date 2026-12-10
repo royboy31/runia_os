@@ -1,0 +1,164 @@
+---
+// One meeting: context of the call, the client's verdict, and the prospect's dated history.
+// The meeting id comes from the URL, but clientScope only finds it if it belongs to the
+// session's client: another client's id gives a 404.
+import { env } from "cloudflare:workers";
+import AppLayout from "../../../layouts/AppLayout.astro";
+import { clientScope } from "../../../lib/client-scope.ts";
+import { field, frDate } from "../../../lib/http.ts";
+import { frDateTime } from "../../../lib/time.ts";
+import { MeetingError, prospectName } from "../../../lib/meetings.ts";
+import { STATUS_BADGE, STATUS_LABEL } from "../../../lib/labels.ts";
+
+const scope = clientScope(env.DB, Astro.locals.user);
+if (!(await scope.client())) return new Response("Cet espace client n'est plus actif. Contacte Runia.", { status: 403 });
+const id = Astro.params.id ?? "";
+let meeting = await scope.meeting(id);
+if (!meeting) return new Response("Rendez-vous introuvable", { status: 404 });
+
+let error = "";
+let ok = "";
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  try {
+    await scope.setMeetingFeedback(id, {
+      qualification: field(form, "qualification"),
+      reason: field(form, "reason"),
+      attendance: field(form, "attendance"),
+      note: field(form, "note"),
+    });
+    ok = "Merci, ton avis est enregistré.";
+  } catch (e) {
+    if (!(e instanceof MeetingError)) throw e;
+    error = e.message;
+  }
+  meeting = (await scope.meeting(id))!;
+}
+const m = meeting;
+const history = await scope.prospectHistory(m.prospect_id);
+const isPast = m.meeting_at < new Date().toISOString();
+---
+
+<AppLayout title={`Rendez-vous avec ${prospectName(m)}`}>
+  <p class="sub" style="margin-bottom:8px"><a href="/client/rendez-vous">← Rendez-vous</a></p>
+  <h1>{prospectName(m)}</h1>
+  <p class="sub">
+    {m.company ?? "Entreprise non renseignée"} · {frDateTime(m.meeting_at, m.timezone)}
+    <span class={`badge ${STATUS_BADGE[m.status]}`} style="margin-left:6px">{STATUS_LABEL[m.status]}</span>
+  </p>
+
+  {error && <div class="flash error">{error}</div>}
+  {ok && <div class="flash ok">{ok}</div>}
+
+  <div class="grid-2">
+    <div>
+      <div class="card">
+        <strong>Le contact</strong>
+        <dl class="facts" style="margin-top:12px">
+          <dt>Nom</dt>
+          <dd>{prospectName(m)}</dd>
+          <dt>Fonction</dt>
+          <dd>{m.job_title ?? "—"}</dd>
+          <dt>Entreprise</dt>
+          <dd>{m.company ?? "—"}</dd>
+          <dt>E-mail</dt>
+          <dd>{m.email ? <a href={`mailto:${m.email}`}>{m.email}</a> : "—"}</dd>
+          <dt>Téléphone</dt>
+          <dd>{m.phone ? <a href={`tel:${m.phone.replace(/\s/g, "")}`}>{m.phone}</a> : "—"}</dd>
+          <dt>Rendez-vous</dt>
+          <dd>
+            {frDateTime(m.meeting_at, m.timezone)} {m.timezone !== "Europe/Brussels" && <span class="muted">({m.timezone})</span>}
+          </dd>
+          <dt>Appel</dt>
+          <dd>{frDate(m.call_at)}</dd>
+        </dl>
+      </div>
+
+      <div class="card">
+        <strong>Résumé de l'appel</strong>
+        <p style="margin:10px 0 0;line-height:1.55">{m.call_summary ?? <span class="muted">Pas de résumé pour cet appel.</span>}</p>
+        {m.recording_url && (
+          <p style="margin:12px 0 0">
+            <a href={m.recording_url} target="_blank" rel="noopener noreferrer">
+              Écouter l'enregistrement
+            </a>
+          </p>
+        )}
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <strong>Ton avis sur ce rendez-vous</strong>
+        {
+          m.status === "cancelled" ? (
+            <p class="muted" style="margin:10px 0 0">Ce rendez-vous a été annulé.</p>
+          ) : (
+            <form method="post" style="margin-top:14px">
+              <label>Le prospect était-il qualifié ?</label>
+              <div class="choice">
+                <label>
+                  <input type="radio" name="qualification" value="qualified" checked={m.qualification === "qualified"} /> Qualifié
+                </label>
+                <label>
+                  <input type="radio" name="qualification" value="not_qualified" checked={m.qualification === "not_qualified"} /> Pas qualifié
+                </label>
+                <label>
+                  <input type="radio" name="qualification" value="" checked={!m.qualification} /> Je ne sais pas encore
+                </label>
+              </div>
+              <label for="reason">Pourquoi pas qualifié ? (obligatoire si « pas qualifié »)</label>
+              <input id="reason" name="reason" maxlength="500" value={m.qualification_reason ?? ""} placeholder="Ex. : pas de budget, pas le décideur…" />
+
+              <label>Le prospect s'est-il présenté ?</label>
+              {isPast ? (
+                <div class="choice">
+                  <label>
+                    <input type="radio" name="attendance" value="attended" checked={m.attendance === "attended"} /> Oui, honoré
+                  </label>
+                  <label>
+                    <input type="radio" name="attendance" value="no_show" checked={m.attendance === "no_show"} /> Non, no-show
+                  </label>
+                  <label>
+                    <input type="radio" name="attendance" value="" checked={!m.attendance} /> Pas encore indiqué
+                  </label>
+                </div>
+              ) : (
+                <p class="muted" style="margin:0 0 14px;font-size:14px">
+                  À indiquer après le rendez-vous.
+                  <input type="hidden" name="attendance" value="" />
+                </p>
+              )}
+
+              <label for="note">Note libre</label>
+              <textarea id="note" name="note" maxlength="2000">{m.client_note ?? ""}</textarea>
+              <button class="btn" type="submit">Enregistrer</button>
+            </form>
+          )
+        }
+      </div>
+    </div>
+  </div>
+
+  <h2>Historique du prospect</h2>
+  <div class="card">
+    {
+      history.length ? (
+        <ul class="history">
+          {history.map((h) => (
+            <li>
+              <span class="when">{frDateTime(h.at)}</span>
+              <span class={`dot ${h.kind}`} />
+              <span>
+                {h.label}
+                {h.detail && <span class="detail"> · {h.detail}</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p class="muted" style="margin:0">Rien à afficher pour l'instant.</p>
+      )
+    }
+  </div>
+</AppLayout>

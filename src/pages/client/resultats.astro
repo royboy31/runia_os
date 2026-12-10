@@ -1,0 +1,175 @@
+---
+// Results: phone (Flunter) and email (Lemlist) numbers for a month, calls per day, month by month.
+import { env } from "cloudflare:workers";
+import AppLayout from "../../layouts/AppLayout.astro";
+import { clientScope } from "../../lib/client-scope.ts";
+import { frMonth, lastMonths, monthRange } from "../../lib/time.ts";
+import { pct } from "../../lib/reporting.ts";
+import { fmtInt } from "../../lib/labels.ts";
+
+const scope = clientScope(env.DB, Astro.locals.user);
+if (!(await scope.client())) return new Response("Cet espace client n'est plus actif. Contacte Runia.", { status: 403 });
+
+const months = lastMonths(12);
+const month = months.includes(Astro.url.searchParams.get("mois") ?? "") ? Astro.url.searchParams.get("mois")! : months[0];
+const campaigns = await scope.campaigns();
+const campaignParam = Astro.url.searchParams.get("campagne") ?? "";
+const campaign = campaigns.find((c) => c.id === campaignParam);
+const range = monthRange(month);
+
+const [phone, email, perDay, monthly] = await Promise.all([
+  scope.phoneTotals(range),
+  scope.emailTotals(range, campaign?.id),
+  scope.callsPerDay(range),
+  scope.monthlyTotals(months.slice(0, 6), campaign?.id),
+]);
+const maxDay = Math.max(1, ...perDay.map((d) => d.calls));
+const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`).getUTCDay());
+---
+
+<AppLayout title="Résultats">
+  <h1>Résultats</h1>
+  <p class="sub">Les appels de l'équipe Runia et tes campagnes e-mail, mois par mois.</p>
+
+  <div class="toolbar card" style="padding:14px 16px">
+    <form method="get">
+      <div>
+        <label for="mois">Mois</label>
+        <select id="mois" name="mois">
+          {months.map((m) => <option value={m} selected={m === month}>{frMonth(m)}</option>)}
+        </select>
+      </div>
+      <div>
+        <label for="campagne">Campagne e-mail</label>
+        <select id="campagne" name="campagne">
+          <option value="">Toutes les campagnes</option>
+          {campaigns.map((c) => <option value={c.id} selected={c.id === campaign?.id}>{c.name}</option>)}
+        </select>
+      </div>
+      <button class="btn" type="submit">Afficher</button>
+    </form>
+  </div>
+
+  <div class="section-label">Téléphone · {frMonth(month)}</div>
+  <div class="tiles small">
+    <div class="tile">
+      <div class="label">Appels</div>
+      <div class="value">{fmtInt(phone.calls)}</div>
+    </div>
+    <div class="tile">
+      <div class="label">Décrochés</div>
+      <div class="value">{fmtInt(phone.answered)}</div>
+      <div class="hint">{pct(phone.answered, phone.calls)} des appels</div>
+    </div>
+    <div class="tile dark">
+      <div class="label">Rendez-vous pris</div>
+      <div class="value">{fmtInt(phone.meetings)}</div>
+      <div class="hint">{pct(phone.meetings, phone.answered)} des décrochés</div>
+    </div>
+    <div class="tile">
+      <div class="label">Demandes de mail</div>
+      <div class="value">{fmtInt(phone.emailRequests)}</div>
+    </div>
+  </div>
+
+  <div class="section-label">E-mail{campaign ? ` · ${campaign.name}` : ""} · {frMonth(month)}</div>
+  <div class="tiles small">
+    <div class="tile">
+      <div class="label">Envoyés</div>
+      <div class="value">{fmtInt(email.sent)}</div>
+    </div>
+    <div class="tile">
+      <div class="label">Ouverts</div>
+      <div class="value">{fmtInt(email.opened)}</div>
+      <div class="hint">personnes</div>
+    </div>
+    <div class="tile">
+      <div class="label">Réponses</div>
+      <div class="value">{fmtInt(email.replied)}</div>
+      <div class="hint">personnes</div>
+    </div>
+    <div class="tile">
+      <div class="label">Intéressés</div>
+      <div class="value">{fmtInt(email.interested)}</div>
+      <div class="hint">personnes</div>
+    </div>
+  </div>
+
+  <h2>Appels par jour</h2>
+  <div class="card">
+    {
+      phone.calls ? (
+        <>
+          <div class="bars" role="img" aria-label={`Appels par jour en ${frMonth(month)}`}>
+            {perDay.map((d) => (
+              <div class={`b ${isWeekend(d.date) ? "weekend" : ""}`} title={`${d.date.split("-").reverse().join("/")} : ${d.calls} appels, ${d.answered} décrochés`}>
+                <span style={`height:${((d.calls - d.answered) / maxDay) * 100}%`} />
+                <span class="ans" style={`height:${(d.answered / maxDay) * 100}%`} />
+              </div>
+            ))}
+          </div>
+          <div class="bars-axis">
+            <span>{perDay[0]?.date.split("-").reverse().slice(0, 2).join("/")}</span>
+            <span>{perDay[perDay.length - 1]?.date.split("-").reverse().slice(0, 2).join("/")}</span>
+          </div>
+          <div class="legend">
+            <span>
+              <i style="background:var(--accent)" />
+              Décrochés
+            </span>
+            <span>
+              <i style="background:var(--brand)" />
+              Pas de réponse
+            </span>
+          </div>
+        </>
+      ) : (
+        <p class="muted" style="margin:0">Aucun appel ce mois-là.</p>
+      )
+    }
+  </div>
+
+  <h2>Mois par mois</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Mois</th>
+          <th>Appels</th>
+          <th>Décrochés</th>
+          <th>RDV pris</th>
+          <th>Demandes de mail</th>
+          <th>E-mails envoyés</th>
+          <th>Ouverts</th>
+          <th>Réponses</th>
+          <th>Intéressés</th>
+        </tr>
+      </thead>
+      <tbody>
+        {
+          monthly.map((r) => (
+            <tr>
+              <td style="white-space:nowrap">
+                <a href={`?mois=${r.month}${campaign ? `&campagne=${campaign.id}` : ""}`}>{frMonth(r.month)}</a>
+              </td>
+              <td>{fmtInt(r.calls)}</td>
+              <td>{fmtInt(r.answered)}</td>
+              <td>
+                <strong>{fmtInt(r.meetings)}</strong>
+              </td>
+              <td>{fmtInt(r.emailRequests)}</td>
+              <td>{fmtInt(r.sent)}</td>
+              <td>{fmtInt(r.opened)}</td>
+              <td>{fmtInt(r.replied)}</td>
+              <td>{fmtInt(r.interested)}</td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+  <p class="muted" style="font-size:13px">
+    Ouverts, réponses et intéressés comptent des personnes : quelqu'un qui ouvre trois fois un e-mail compte une fois. Le filtre « campagne » s'applique aux chiffres
+    e-mail.
+  </p>
+</AppLayout>

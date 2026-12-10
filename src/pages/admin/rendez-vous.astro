@@ -1,0 +1,165 @@
+---
+// All meetings, per month and client, with the billable count (qualified AND attended).
+// Admins correct moves and cancellations here (no calendar sync in V1).
+import { env } from "cloudflare:workers";
+import AppLayout from "../../layouts/AppLayout.astro";
+import { isBillable, listMeetings, MeetingError, prospectName, updateMeetingSchedule } from "../../lib/meetings.ts";
+import { listClients } from "../../lib/admin.ts";
+import { field } from "../../lib/http.ts";
+import { frDateTime, frMonth, lastMonths, localDate, monthRange } from "../../lib/time.ts";
+import { attendanceLabel, fmtInt, qualificationLabel, STATUS_BADGE, STATUS_LABEL } from "../../lib/labels.ts";
+
+let error = "";
+let ok = "";
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  try {
+    await updateMeetingSchedule(env.DB, field(form, "meeting"), { status: field(form, "status"), date: field(form, "date"), time: field(form, "time") });
+    ok = "Rendez-vous mis à jour.";
+  } catch (e) {
+    if (!(e instanceof MeetingError)) throw e;
+    error = e.message;
+  }
+}
+
+const clients = await listClients(env.DB);
+// The next 2 months (upcoming meetings), then the last 12, newest first.
+const months = [...nextMonths(2).reverse(), ...lastMonths(12)];
+function nextMonths(n: number) {
+  const [y, m] = lastMonths(1)[0].split("-").map(Number);
+  return Array.from({ length: n }, (_, i) => {
+    const t = y * 12 + (m - 1) + i + 1;
+    return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`;
+  });
+}
+const month = months.includes(Astro.url.searchParams.get("mois") ?? "") ? Astro.url.searchParams.get("mois")! : lastMonths(1)[0];
+const client = clients.find((c) => c.id === Astro.url.searchParams.get("client"));
+const meetings = (await listMeetings(env.DB, { clientId: client?.id, range: monthRange(month), when: "all", limit: 1000 })).reverse();
+const now = new Date().toISOString();
+const active = meetings.filter((m) => m.status !== "cancelled");
+const billable = active.filter(isBillable).length;
+const noShows = active.filter((m) => m.attendance === "no_show").length;
+const waiting = active.filter((m) => m.meeting_at < now && (!m.qualification || !m.attendance)).length;
+const query = (extra: Record<string, string>) => new URLSearchParams({ mois: month, ...(client ? { client: client.id } : {}), ...extra }).toString();
+---
+
+<AppLayout title="Rendez-vous">
+  <h1>Rendez-vous</h1>
+  <p class="sub">Tous les rendez-vous du mois (par date du rendez-vous). Facturable = qualifié <strong>et</strong> honoré, selon l'avis du client.</p>
+
+  {error && <div class="flash error">{error}</div>}
+  {ok && <div class="flash ok">{ok}</div>}
+
+  <div class="toolbar card" style="padding:14px 16px">
+    <form method="get">
+      <div>
+        <label for="mois">Mois</label>
+        <select id="mois" name="mois">
+          {months.map((m) => <option value={m} selected={m === month}>{frMonth(m)}</option>)}
+        </select>
+      </div>
+      <div>
+        <label for="client">Client</label>
+        <select id="client" name="client">
+          <option value="">Tous les clients</option>
+          {clients.map((c) => <option value={c.id} selected={c.id === client?.id}>{c.name}</option>)}
+        </select>
+      </div>
+      <button class="btn" type="submit">Afficher</button>
+    </form>
+  </div>
+
+  <div class="tiles small">
+    <div class="tile">
+      <div class="label">Rendez-vous</div>
+      <div class="value">{fmtInt(active.length)}</div>
+      <div class="hint">hors annulés</div>
+    </div>
+    <div class="tile dark">
+      <div class="label">Facturables</div>
+      <div class="value">{fmtInt(billable)}</div>
+      <div class="hint">qualifiés et honorés</div>
+    </div>
+    <div class="tile">
+      <div class="label">No-shows</div>
+      <div class="value">{fmtInt(noShows)}</div>
+    </div>
+    <div class="tile">
+      <div class="label">Avis client attendu</div>
+      <div class="value">{fmtInt(waiting)}</div>
+      <div class="hint">rendez-vous passés</div>
+    </div>
+  </div>
+
+  {
+    meetings.length ? (
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Rendez-vous</th>
+              <th>Client</th>
+              <th>Contact</th>
+              <th>Pris par</th>
+              <th>Statut</th>
+              <th>Qualification</th>
+              <th>Présence</th>
+              <th>Facturable</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {meetings.map((m) => {
+              const q = qualificationLabel(m);
+              const a = attendanceLabel(m, now);
+              return (
+                <tr>
+                  <td style="white-space:nowrap">{frDateTime(m.meeting_at, m.timezone)}</td>
+                  <td>
+                    <a href={`/admin/clients/${m.client_id}`}>{m.client_name}</a>
+                  </td>
+                  <td>
+                    {prospectName(m)}
+                    {m.company && <div class="muted" style="font-size:12.5px">{m.company}</div>}
+                  </td>
+                  <td>{m.setter_name ?? "—"}</td>
+                  <td>
+                    <span class={`badge ${STATUS_BADGE[m.status]}`}>{STATUS_LABEL[m.status]}</span>
+                  </td>
+                  <td>
+                    {m.status === "cancelled" ? "—" : <span class={`badge ${q.badge}`}>{q.text}</span>}
+                    {m.qualification_reason && <div class="muted" style="font-size:12.5px;margin-top:3px">{m.qualification_reason}</div>}
+                  </td>
+                  <td>
+                    <span class={`badge ${a.badge}`}>{a.text}</span>
+                  </td>
+                  <td>{isBillable(m) ? <span class="badge ok">Oui</span> : <span class="muted">—</span>}</td>
+                  <td style="min-width:150px">
+                    <details>
+                      <summary class="btn small secondary">Corriger</summary>
+                      <form method="post" action={`?${query({})}`} style="margin-top:8px">
+                        <input type="hidden" name="meeting" value={m.id} />
+                        <input type="hidden" name="status" value="moved" />
+                        <label>Nouvelle date</label>
+                        <input type="date" name="date" required value={localDate(m.meeting_at, m.timezone)} />
+                        <input type="time" name="time" required />
+                        <button class="btn small" type="submit">Déplacer</button>
+                      </form>
+                      <form method="post" action={`?${query({})}`} style="margin-top:6px">
+                        <input type="hidden" name="meeting" value={m.id} />
+                        <input type="hidden" name="status" value={m.status === "cancelled" ? "active" : "cancelled"} />
+                        <button class="btn small secondary" type="submit">{m.status === "cancelled" ? "Rétablir" : "Annuler le RDV"}</button>
+                      </form>
+                    </details>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    ) : (
+      <div class="card muted">Aucun rendez-vous pour ce mois.</div>
+    )
+  }
+</AppLayout>

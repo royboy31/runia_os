@@ -15,6 +15,11 @@ import {
   updateClient,
 } from "../../../lib/admin.ts";
 import { field, frDate } from "../../../lib/http.ts";
+import { lemlistSummary, syncClientNow } from "../../../lib/lemlist-sync.ts";
+import { clearDemo, seedDemo } from "../../../lib/demo.ts";
+import { frDateTime } from "../../../lib/time.ts";
+
+const isPreview = env.APP_ENV === "preview";
 
 const id = Astro.params.id ?? "";
 const me = Astro.locals.user!;
@@ -34,7 +39,19 @@ if (Astro.request.method === "POST") {
       ok = "Client mis à jour.";
     } else if (action === "lemlist") {
       const team = await setLemlistKey(env.DB, env.ENC_KEY, id, String(form.get("key") ?? ""));
-      ok = `Clé Lemlist vérifiée et enregistrée (équipe Lemlist : ${team}).`;
+      ok = `Clé Lemlist vérifiée et enregistrée (équipe Lemlist : ${team}). La première synchronisation démarre : elle peut prendre quelques passages.`;
+      await syncClientNow(env.DB, env.ENC_KEY, id);
+    } else if (action === "sync") {
+      const r = await syncClientNow(env.DB, env.ENC_KEY, id);
+      if (!r) throw new AdminError("Ajoute d'abord une clé Lemlist.");
+      if (r.error) throw new AdminError(r.error);
+      ok = `Synchronisation faite : ${r.stored} nouvelle(s) activité(s).${r.backfillDone ? "" : " L'historique n'est pas encore complet : relance ou attends le prochain passage automatique (toutes les 30 minutes)."}`;
+    } else if (action === "demo" && isPreview) {
+      const d = await seedDemo(env.DB, id);
+      ok = `Données de démo créées : ${d.prospects} prospects, ${d.meetings} rendez-vous, ${d.calls} appels, ${d.emailEvents} activités e-mail, ${d.followUps} contacts à suivre.`;
+    } else if (action === "demo-clear" && isPreview) {
+      await clearDemo(env.DB, id);
+      ok = "Données de démo supprimées.";
     } else if (action === "step") {
       await setMissionStepDone(env.DB, id, field(form, "step"), field(form, "done") === "1");
     } else if (action === "invite") {
@@ -59,13 +76,18 @@ if (Astro.request.method === "POST") {
 }
 
 const steps = await listMissionSteps(env.DB, id);
+const lemlist = await lemlistSummary(env.DB, id);
+const demoCount = (await env.DB.prepare("SELECT count(*) AS n FROM prospects WHERE client_id = ? AND source = 'demo'").bind(id).first<{ n: number }>())?.n ?? 0;
 const users = await listUsers(env.DB, { clientId: id });
 ---
 
 <AppLayout title={client.name}>
   <p class="sub" style="margin-bottom:8px"><a href="/admin">← Clients</a></p>
   <h1>{client.name}</h1>
-  <p class="sub">Début de mission : {frDate(client.mission_start_date)} · {client.status === "active" ? "Actif" : "Archivé"}</p>
+  <p class="sub">
+    Début de mission : {frDate(client.mission_start_date)} · {client.status === "active" ? "Actif" : "Archivé"} ·
+    <a href={`/admin/rendez-vous?client=${client.id}`}>Voir ses rendez-vous</a>
+  </p>
 
   {error && <div class="flash error">{error}</div>}
   {ok && <div class="flash ok">{ok}</div>}
@@ -195,6 +217,64 @@ const users = await listUsers(env.DB, { clientId: id });
       <button class="btn" type="submit">Vérifier et enregistrer</button>
     </form>
   </div>
+
+  {
+    client.lemlist_key_last4 && (
+      <>
+        <h2>Synchronisation Lemlist</h2>
+        <div class="card">
+          <div class="tiles small" style="margin-bottom:14px">
+            <div class="tile">
+              <div class="label">Campagnes</div>
+              <div class="value">{lemlist.campaigns}</div>
+            </div>
+            <div class="tile">
+              <div class="label">Prospects</div>
+              <div class="value">{lemlist.prospects}</div>
+            </div>
+            <div class="tile">
+              <div class="label">Activités e-mail</div>
+              <div class="value">{lemlist.events}</div>
+            </div>
+          </div>
+          <p class="sub" style="margin-bottom:12px">
+            {lemlist.state?.last_ok_at ? <>Dernière synchronisation réussie : {frDateTime(lemlist.state.last_ok_at)}. </> : "Pas encore synchronisé. "}
+            {lemlist.state?.backfill_offset != null && <>Historique en cours de lecture ({lemlist.state.backfill_offset} activités lues). </>}
+            Synchronisation automatique toutes les 30 minutes, en lecture seule.
+          </p>
+          {lemlist.state?.last_error && <div class="flash error">Dernière erreur : {lemlist.state.last_error}</div>}
+          <form method="post">
+            <input type="hidden" name="action" value="sync" />
+            <button class="btn secondary" type="submit">Synchroniser maintenant</button>
+          </form>
+        </div>
+      </>
+    )
+  }
+
+  {
+    isPreview && (
+      <>
+        <h2>Données de démo</h2>
+        <div class="card demo-note">
+          <p class="sub" style="margin-bottom:12px">
+            Environnement de test uniquement. Remplit ce client avec des données fictives (prospects, appels, rendez-vous, contacts à rappeler) pour tester tous les
+            écrans avant la connexion à Flunter. {demoCount > 0 ? `Ce client a actuellement ${demoCount} prospects de démo.` : ""}
+          </p>
+          <form method="post" class="inline">
+            <input type="hidden" name="action" value="demo" />
+            <button class="btn" type="submit">{demoCount > 0 ? "Régénérer les données de démo" : "Remplir avec des données de démo"}</button>
+          </form>
+          {demoCount > 0 && (
+            <form method="post" class="inline" style="margin-left:8px">
+              <input type="hidden" name="action" value="demo-clear" />
+              <button class="btn secondary" type="submit">Supprimer les données de démo</button>
+            </form>
+          )}
+        </div>
+      </>
+    )
+  }
 
   <h2>Informations</h2>
   <div class="card">

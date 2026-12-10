@@ -39,8 +39,9 @@ merging `develop` into `main`.
 2. **Attribution first.** A provider event whose client is not certain keeps `client_id = NULL`
    ("À attribuer", admin only). Never guess a client.
 3. **Read only.** Runia OS never writes to Lemlist or Flunter.
-4. **Counting.** Provider events are unique on `(provider, external_id)`, so processing an event twice
-   stores it once. A Lemlist "interested" lead is not a meeting until a setter confirms a booking.
+4. **Counting.** Data read from a provider is unique on its external id (`email_events`:
+   `(client_id, external_id)`; `calls`, `meetings`, `follow_ups`: `(source, external_id)`), so
+   processing an event twice stores it once. A Lemlist "interested" lead is not a meeting until a setter confirms a booking.
    Qualification and attendance are separate fields; unknown attendance is not a no-show.
 5. **Secrets.** Lemlist keys are encrypted with `ENC_KEY` (AES-256-GCM, `src/lib/crypto.ts`); only the
    last 4 characters are ever shown. Passwords: PBKDF2-SHA256, 100 000 iterations (Workers maximum).
@@ -52,13 +53,26 @@ merging `develop` into `main`.
 - `src/middleware.ts`: loads the session, guards `/admin` (admin), `/commercial` (setter), `/client` (client).
 - `src/lib/auth.ts`: login, sessions, invitation and reset links.
 - `src/lib/admin.ts`: clients, users, invitations, Lemlist key, mission timeline (admin pages only).
-- `src/lib/client-scope.ts`: everything client pages may read.
+- `src/lib/client-scope.ts`: everything client pages may read or change.
+- `src/lib/lemlist.ts` (read-only API calls) and `src/lib/lemlist-sync.ts` (copies campaigns, leads and
+  email activity into D1; cron every 30 min from `src/worker.ts`, or the admin's "Synchroniser" button).
+- `src/lib/reporting.ts` (tiles, month by month, calls per day), `src/lib/meetings.ts` (meetings,
+  client feedback, prospect history, À recontacter / Demandes de mail, À traiter, À attribuer),
+  `src/lib/team.ts` (setter numbers, leaderboard, billable count), `src/lib/time.ts` (Brussels time).
+- `src/lib/demo.ts`: fictitious demo data for one client, **preview only** (button on the admin client
+  page). Everything it creates has `source = 'demo'`.
+- `src/worker.ts`: Worker entry (Astro's `fetch` + the cron `scheduled` handler).
 - `src/lib/*` is plain TypeScript with `.ts` import extensions and no Astro imports, so tests run in
   Node directly. Do not use TypeScript-only runtime syntax there (enums, constructor parameter properties).
 - `src/pages/`: French URLs. `src/styles/global.css`: all styles; brand colours are CSS variables at the top.
 
-## Not built yet (next blocks of the PRD)
-Lemlist sync and "À traiter", Flunter calls and "À attribuer" (after Phase 0), meetings with
-qualification/attendance, À recontacter / Demandes de mail with CSV export, results, setter numbers
-and leaderboard, billable count, Brevo emails (invitations and resets are copied links until then),
-login rate limiting.
+## Status
+Built: Lemlist sync, all client screens (dashboard, rendez-vous with qualification/attendance and
+prospect history, À recontacter / Demandes de mail with CSV, résultats), setter screens (mes chiffres,
+classement, À traiter, rendez-vous de demain), admin (clients overview, rendez-vous + billable count,
+classement + goals, À attribuer).
+Not built yet: Flunter sync (after Phase 0: it will fill `calls`, `meetings` and `follow_ups`; until then
+only demo data exists there), Brevo emails (invitations and resets are copied links until then),
+login rate limiting. Leaderboard points (`POINTS_PER_MEETING`) are a placeholder until Runia decides.
+Workers Free limits each run to 50 subrequests: `MAX_PAGES_PER_RUN` in `lemlist-sync.ts` can go up on
+Workers Paid.

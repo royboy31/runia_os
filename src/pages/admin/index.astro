@@ -1,8 +1,10 @@
 ---
 import { env } from "cloudflare:workers";
 import AppLayout from "../../layouts/AppLayout.astro";
-import { AdminError, createClient, listClients } from "../../lib/admin.ts";
-import { field, frDate } from "../../lib/http.ts";
+import { AdminError, createClient } from "../../lib/admin.ts";
+import { field } from "../../lib/http.ts";
+import { clientsOverview } from "../../lib/team.ts";
+import { currentMonth, frDateTime, frMonth, monthRange } from "../../lib/time.ts";
 
 let error = "";
 if (Astro.request.method === "POST") {
@@ -16,12 +18,13 @@ if (Astro.request.method === "POST") {
   }
 }
 
-const clients = await listClients(env.DB);
+const month = currentMonth();
+const clients = await clientsOverview(env.DB, monthRange(month), new Date().toISOString());
 ---
 
 <AppLayout title="Clients">
   <h1>Clients</h1>
-  <p class="sub">Les clients de Runia, leur clé Lemlist et leurs accès.</p>
+  <p class="sub">Les clients de Runia et leurs rendez-vous de {frMonth(month)} (par date du rendez-vous). Facturable = qualifié et honoré.</p>
 
   {
     clients.length ? (
@@ -30,7 +33,10 @@ const clients = await listClients(env.DB);
           <thead>
             <tr>
               <th>Client</th>
-              <th>Début de mission</th>
+              <th>RDV du mois</th>
+              <th>Facturables</th>
+              <th>No-shows</th>
+              <th>Avis attendu</th>
               <th>Lemlist</th>
               <th>Statut</th>
             </tr>
@@ -43,8 +49,23 @@ const clients = await listClients(env.DB);
                     <strong>{c.name}</strong>
                   </a>
                 </td>
-                <td>{frDate(c.mission_start_date)}</td>
-                <td>{c.lemlist_key_last4 ? <span class="badge ok">✓ …{c.lemlist_key_last4}</span> : <span class="badge warn">Pas de clé</span>}</td>
+                <td>{c.meetings}</td>
+                <td>
+                  <strong>{c.billable}</strong>
+                </td>
+                <td>{c.no_shows}</td>
+                <td>{c.to_qualify ? <span class="badge warn">{c.to_qualify}</span> : "—"}</td>
+                <td>
+                  {!c.lemlist_key_last4 ? (
+                    <span class="badge warn">Pas de clé</span>
+                  ) : c.last_error ? (
+                    <span class="badge danger" title={c.last_error}>Erreur de synchro</span>
+                  ) : c.last_ok_at ? (
+                    <span class="badge ok" title={`Dernière synchro : ${frDateTime(c.last_ok_at)}`}>✓ Synchronisé</span>
+                  ) : (
+                    <span class="badge info">En attente de synchro</span>
+                  )}
+                </td>
                 <td>{c.status === "active" ? <span class="badge ok">Actif</span> : <span class="badge">Archivé</span>}</td>
               </tr>
             ))}

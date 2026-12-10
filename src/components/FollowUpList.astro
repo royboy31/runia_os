@@ -1,0 +1,60 @@
+---
+// "À recontacter" and "Demandes de mail" lists for the logged-in client (through clientScope).
+import { env } from "cloudflare:workers";
+import { clientScope } from "../lib/client-scope.ts";
+import { frDate } from "../lib/http.ts";
+import { prospectName } from "../lib/meetings.ts";
+
+interface Props {
+  kind: "callback" | "email_request";
+}
+const { kind } = Astro.props;
+const scope = clientScope(env.DB, Astro.locals.user);
+const rows = await scope.followUps(kind);
+const today = new Date().toISOString().slice(0, 10);
+const csv = kind === "callback" ? "/client/export/a-recontacter.csv" : "/client/export/demandes-de-mail.csv";
+---
+
+<div class="spread" style="margin-bottom:14px">
+  <span class="muted">{rows.length} contact{rows.length > 1 ? "s" : ""}</span>
+  {rows.length > 0 && <a class="btn small secondary" href={csv}>Exporter en CSV</a>}
+</div>
+{
+  rows.length ? (
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            {kind === "callback" && <th>À rappeler vers</th>}
+            <th>Contact</th>
+            <th>Entreprise</th>
+            <th>Téléphone</th>
+            <th>E-mail</th>
+            <th>Raison</th>
+            <th>Noté le</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr>
+              {kind === "callback" && (
+                <td style="white-space:nowrap">
+                  <strong>{frDate(r.due_date)}</strong>
+                  {r.due_date && r.due_date <= today && <span class="badge warn" style="margin-left:6px">C'est le moment</span>}
+                </td>
+              )}
+              <td>{prospectName(r)}</td>
+              <td>{r.company ?? "—"}</td>
+              <td style="white-space:nowrap">{r.phone ?? "—"}</td>
+              <td>{r.email ?? "—"}</td>
+              <td>{r.reason ?? "—"}</td>
+              <td style="white-space:nowrap">{frDate(r.created_at)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ) : (
+    <div class="card muted">Aucun contact dans cette liste pour le moment.</div>
+  )
+}

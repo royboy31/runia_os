@@ -10,7 +10,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "runia-os",
   "account_id": "4d72fa5decaa9e8838c31feecf195eb7",
-  "main": "@astrojs/cloudflare/entrypoints/server",
+  // Astro's handler for pages + the cron trigger for the Lemlist sync (src/worker.ts).
+  "main": "./src/worker.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
@@ -21,6 +22,8 @@
     { "binding": "DB", "database_name": "runia-os-prod", "database_id": "9e369381-5cf6-4eee-8765-bff54cc01e22", "migrations_dir": "migrations" }
   ],
   "vars": { "APP_ENV": "production" },
+  // Lemlist sync every 30 minutes (UTC cron syntax).
+  "triggers": { "crons": ["*/30 * * * *"] },
   "env": {
     "preview": {
       "name": "runia-os-preview",
@@ -28,7 +31,8 @@
       "d1_databases": [
         { "binding": "DB", "database_name": "runia-os-preview", "database_id": "3b1e1ee5-0481-42bf-ad2e-a99c4edba62b", "migrations_dir": "migrations" }
       ],
-      "vars": { "APP_ENV": "preview" }
+      "vars": { "APP_ENV": "preview" },
+      "triggers": { "crons": ["*/30 * * * *"] }
     }
   }
 }

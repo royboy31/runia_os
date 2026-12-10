@@ -1,0 +1,49 @@
+---
+// Tomorrow's meetings (Brussels time), all clients: setters call each prospect the day before.
+import { env } from "cloudflare:workers";
+import { listMeetings, prospectName } from "../lib/meetings.ts";
+import { frTime, tomorrowRange } from "../lib/time.ts";
+import { frDate } from "../lib/http.ts";
+
+const range = tomorrowRange();
+const meetings = (await listMeetings(env.DB, { range, when: "all" })).filter((m) => m.status !== "cancelled").reverse();
+---
+
+<p class="sub" style="margin-top:-12px"><strong>{frDate(range.date)}</strong> · {meetings.length} rendez-vous</p>
+{
+  meetings.length ? (
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Heure</th>
+            <th>Client</th>
+            <th>Contact</th>
+            <th>Téléphone</th>
+            <th>Pris par</th>
+          </tr>
+        </thead>
+        <tbody>
+          {meetings.map((m) => (
+            <tr>
+              <td style="white-space:nowrap">
+                <strong>{frTime(m.meeting_at, m.timezone)}</strong>
+                {m.timezone !== "Europe/Brussels" && <span class="muted"> ({m.timezone})</span>}
+                {m.status === "moved" && <span class="badge warn" style="margin-left:6px">Déplacé</span>}
+              </td>
+              <td>{m.client_name}</td>
+              <td>
+                {prospectName(m)}
+                {m.company && <span class="muted"> · {m.company}</span>}
+              </td>
+              <td style="white-space:nowrap">{m.phone ? <a href={`tel:${m.phone.replace(/\s/g, "")}`}>{m.phone}</a> : "—"}</td>
+              <td>{m.setter_name ?? "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ) : (
+    <div class="card muted">Aucun rendez-vous demain.</div>
+  )
+}

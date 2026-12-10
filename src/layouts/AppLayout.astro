@@ -1,6 +1,7 @@
 ---
 // Shell for logged-in pages: sidebar menu for the user's role + content.
 import "../styles/global.css";
+import { env } from "cloudflare:workers";
 import type { Role } from "../lib/auth.ts";
 
 interface Props {
@@ -12,8 +13,10 @@ const user = Astro.locals.user!;
 const MENUS: Record<Role, { href: string; label: string }[]> = {
   admin: [
     { href: "/admin", label: "Clients" },
-    { href: "/admin/equipe", label: "Équipe" },
+    { href: "/admin/rendez-vous", label: "Rendez-vous" },
+    { href: "/admin/classement", label: "Classement" },
     { href: "/admin/a-attribuer", label: "À attribuer" },
+    { href: "/admin/equipe", label: "Équipe" },
   ],
   setter: [
     { href: "/commercial", label: "Mes chiffres" },
@@ -51,7 +54,7 @@ const active = menu
   <body>
     <div class="shell">
       <nav class="side">
-        <div class="logo">Runia OS</div>
+        <div class="logo">Runia OS{env.APP_ENV === "preview" && <div class="env-tag">Environnement de test</div>}</div>
         {menu.map((m) => <a href={m.href} class={m.href === active ? "active" : ""}>{m.label}</a>)}
         <div class="spacer"></div>
         <div class="me">

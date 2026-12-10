@@ -1,9 +1,78 @@
 ---
+// Calls that cannot be linked to a client with certainty. They are shown to no client until an
+// admin attributes them here.
+import { env } from "cloudflare:workers";
 import AppLayout from "../../layouts/AppLayout.astro";
+import { attributeCall, listUnattributedCalls, MeetingError } from "../../lib/meetings.ts";
+import { listClients } from "../../lib/admin.ts";
+import { field } from "../../lib/http.ts";
+import { frDateTime, frDuration } from "../../lib/time.ts";
+
+let error = "";
+let ok = "";
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  try {
+    await attributeCall(env.DB, field(form, "call"), field(form, "client"));
+    ok = "Appel attribué.";
+  } catch (e) {
+    if (!(e instanceof MeetingError)) throw e;
+    error = e.message;
+  }
+}
+const calls = await listUnattributedCalls(env.DB);
+const clients = (await listClients(env.DB)).filter((c) => c.status === "active");
 ---
 
 <AppLayout title="À attribuer">
   <h1>À attribuer</h1>
-  <p class="sub">Les appels Flunter qu'on ne peut pas rattacher à un client avec certitude. Ils n'apparaissent chez aucun client tant qu'un administrateur ne les a pas attribués.</p>
-  <div class="card soon">Disponible après la phase 0 (lecture de l'API Flunter).</div>
+  <p class="sub">
+    Les appels Flunter qu'on ne peut pas rattacher à un client avec certitude. Ils n'apparaissent chez aucun client tant qu'un administrateur ne les a pas attribués.
+  </p>
+  {error && <div class="flash error">{error}</div>}
+  {ok && <div class="flash ok">{ok}</div>}
+  {
+    calls.length ? (
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Appel</th>
+              <th>Contact (Flunter)</th>
+              <th>Liste / campagne</th>
+              <th>Commercial</th>
+              <th>Résultat</th>
+              <th style="min-width:260px">Attribuer à</th>
+            </tr>
+          </thead>
+          <tbody>
+            {calls.map((c) => (
+              <tr>
+                <td style="white-space:nowrap">{frDateTime(c.called_at)}</td>
+                <td>{c.contact_label ?? "—"}</td>
+                <td>{c.campaign_label ?? "—"}</td>
+                <td>{c.setter_name ?? "—"}</td>
+                <td>
+                  {c.answered ? `Décroché · ${frDuration(c.duration_s)}` : "Pas de réponse"}
+                  {c.outcome && <div class="muted" style="font-size:12.5px">{c.outcome}</div>}
+                </td>
+                <td>
+                  <form method="post" style="display:flex;gap:6px">
+                    <input type="hidden" name="call" value={c.id} />
+                    <select name="client" required style="margin:0">
+                      <option value="">Choisir un client…</option>
+                      {clients.map((cl) => <option value={cl.id}>{cl.name}</option>)}
+                    </select>
+                    <button class="btn small" type="submit">OK</button>
+                  </form>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : (
+      <div class="card muted">Aucun appel à attribuer.</div>
+    )
+  }
 </AppLayout>

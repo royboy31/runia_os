@@ -1,0 +1,16 @@
+---
+import { env } from "cloudflare:workers";
+import AppLayout from "../../layouts/AppLayout.astro";
+import Leaderboard from "../../components/Leaderboard.astro";
+import { setterStats } from "../../lib/team.ts";
+import { currentMonth, frMonth, monthRange } from "../../lib/time.ts";
+
+const month = currentMonth();
+const rows = await setterStats(env.DB, monthRange(month));
+---
+
+<AppLayout title="Classement">
+  <h1>Classement</h1>
+  <p class="sub">Le classement de l'équipe pour {frMonth(month)}. Une compétition amicale : bravo à tout le monde !</p>
+  <Leaderboard rows={rows} meId={Astro.locals.user!.id} />
+</AppLayout>
