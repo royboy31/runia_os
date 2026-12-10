@@ -1,0 +1,100 @@
+---
+// Is everything running? Lemlist sync per client, emails, Flunter, what is waiting for someone.
+import { env } from "cloudflare:workers";
+import AppLayout from "../../layouts/AppLayout.astro";
+import { healthReport, syncLevel } from "../../lib/health.ts";
+import { mailConfig } from "../../lib/mail.ts";
+import { frDateTime } from "../../lib/time.ts";
+import { fmtInt } from "../../lib/labels.ts";
+
+const r = await healthReport(env.DB);
+const now = Date.now();
+const mailOn = !!mailConfig(env);
+const weeklyOn = mailOn && String(env.WEEKLY_EMAIL) === "on";
+const cronLate = !r.counts.last_cron || now - Date.parse(r.counts.last_cron) > 3600_000;
+---
+
+<AppLayout title="Santé">
+  <h1>Santé</h1>
+  <p class="sub">Ce qui tourne tout seul, ce qui est en panne, et ce qui attend quelqu'un.</p>
+
+  <div class="tiles">
+    <div class="tile">
+      <div class="label">Dernier passage automatique</div>
+      <div class="value" style="font-size:20px">{r.counts.last_cron ? frDateTime(r.counts.last_cron) : "—"}</div>
+      <div class="hint">{cronLate ? <span class="badge danger">En retard (prévu toutes les 30 min)</span> : <span class="badge ok">OK</span>}</div>
+    </div>
+    <div class="tile">
+      <div class="label">E-mails (Brevo)</div>
+      <div class="value" style="font-size:20px">{mailOn ? "Activés" : "Désactivés"}</div>
+      <div class="hint">{mailOn ? `E-mail hebdo : ${weeklyOn ? "activé" : "désactivé"}` : "Les liens sont à transmettre à la main"}</div>
+    </div>
+    <div class="tile">
+      <div class="label">Flunter</div>
+      <div class="value" style="font-size:20px">{r.counts.flunter_calls ? "Connecté" : "Pas connecté"}</div>
+      <div class="hint">{fmtInt(r.counts.flunter_calls)} appels importés</div>
+    </div>
+    <div class="tile">
+      <div class="label">E-mails hebdo envoyés</div>
+      <div class="value" style="font-size:20px">{fmtInt(r.weekly.n)}</div>
+      <div class="hint">{r.weekly.last ? `Dernier : ${frDateTime(r.weekly.last)}` : "Aucun pour l'instant"}</div>
+    </div>
+  </div>
+
+  <h2>Synchronisation Lemlist</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Client</th>
+          <th>État</th>
+          <th>Dernier passage</th>
+          <th>Dernière réussite</th>
+          <th>Activités copiées</th>
+          <th>Activité la plus récente</th>
+        </tr>
+      </thead>
+      <tbody>
+        {
+          r.clients.map((c) => {
+            const s = syncLevel(c, now);
+            return (
+              <tr>
+                <td>
+                  <a href={`/admin/clients/${c.id}`}>{c.name}</a>
+                </td>
+                <td>
+                  <span class={`badge ${s.level}`}>{s.text}</span>
+                  {c.last_error && <div class="muted" style="font-size:12.5px;margin-top:4px">{c.last_error}</div>}
+                </td>
+                <td style="white-space:nowrap">{c.last_run_at ? frDateTime(c.last_run_at) : "—"}</td>
+                <td style="white-space:nowrap">{c.last_ok_at ? frDateTime(c.last_ok_at) : "—"}</td>
+                <td>{fmtInt(c.events)}</td>
+                <td style="white-space:nowrap">{c.latest_event_at ? frDateTime(c.latest_event_at) : "—"}</td>
+              </tr>
+            );
+          })
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <h2>En attente</h2>
+  <div class="tiles">
+    <a class="tile" href="/admin/a-attribuer" style="text-decoration:none;color:inherit">
+      <div class="label">Appels à attribuer</div>
+      <div class="value">{fmtInt(r.counts.unattributed)}</div>
+      <div class="hint">Client inconnu : à rattacher</div>
+    </a>
+    <a class="tile" href="/admin/rendez-vous" style="text-decoration:none;color:inherit">
+      <div class="label">Avis client en retard</div>
+      <div class="value">{fmtInt(r.counts.feedback_late)}</div>
+      <div class="hint">Rendez-vous de plus de 7 jours sans avis</div>
+    </a>
+    <a class="tile" href="/admin/equipe" style="text-decoration:none;color:inherit">
+      <div class="label">Invitations pas utilisées</div>
+      <div class="value">{fmtInt(r.counts.pending_invites)}</div>
+      <div class="hint">Comptes sans mot de passe</div>
+    </a>
+  </div>
+</AppLayout>

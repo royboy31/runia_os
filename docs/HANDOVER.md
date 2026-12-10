@@ -9,6 +9,8 @@ Checklist for the first production release and for handing the tool to Runia. Ti
 - [ ] Weekly client email: yes or no, and its wording (preview: admin › client › « E-mail de la semaine »).
 - [ ] Domain (e.g. `os.runia.be`) and brand colours (CSS variables at the top of `src/styles/global.css`).
 - [ ] What clients that are archived still see (today: they lose access).
+- [ ] Data retention: how long after a mission ends Runia deletes a client's data (admin › client › archive, then « Supprimer définitivement »).
+- [ ] Privacy page `/confidentialite`: Runia's legal name, address and contact email; check the wording (Runia's role for prospect data: data processor for its clients?).
 
 ## 2. Email (Brevo)
 - [ ] Brevo account owned by Runia; sender domain `runia.be` authenticated (SPF, DKIM, DMARC records in Runia's DNS).

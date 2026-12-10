@@ -23,6 +23,7 @@ const [list, counts] = client
 <AppLayout title="Prospects">
   <h1>Prospects</h1>
   <p class="sub">Les prospects de chaque client, avec le nombre d'e-mails, d'ouvertures, de réponses et d'appels par personne.</p>
+  {Astro.url.searchParams.has("efface") && <div class="flash ok">Prospect effacé. Pense à le supprimer aussi dans Lemlist.</div>}
   {
     !client ? (
       <div class="card muted">Aucun client pour le moment.</div>

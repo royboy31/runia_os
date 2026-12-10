@@ -5,6 +5,19 @@ import AppLayout from "../../../layouts/AppLayout.astro";
 import ProspectDetail from "../../../components/ProspectDetail.astro";
 import { getProspect } from "../../../lib/prospects.ts";
 import { listMeetings, prospectHistory, prospectName } from "../../../lib/meetings.ts";
+import { deleteProspectForever } from "../../../lib/privacy.ts";
+import { field } from "../../../lib/http.ts";
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  if (field(form, "action") === "delete-forever" && field(form, "confirm") === "1") {
+    const owner = await env.DB.prepare("SELECT client_id FROM prospects WHERE id = ?").bind(Astro.params.id ?? "").first<{ client_id: string }>();
+    if (owner) {
+      await deleteProspectForever(env.DB, Astro.params.id!);
+      return Astro.redirect(`/admin/prospects?client=${owner.client_id}&efface=1`);
+    }
+  }
+}
 
 const owner = await env.DB.prepare("SELECT client_id FROM prospects WHERE id = ?").bind(Astro.params.id ?? "").first<{ client_id: string }>();
 const prospect = owner ? await getProspect(env.DB, owner.client_id, Astro.params.id!) : null;
@@ -24,4 +37,17 @@ const [history, meetings] = await Promise.all([
     backLabel="Prospects"
     meetingHref={() => `/admin/rendez-vous?client=${owner.client_id}`}
   />
+
+  <h2>Effacer ce prospect</h2>
+  <div class="card">
+    <p style="margin:0 0 10px">
+      Si cette personne demande la suppression de ses données : efface-la ici (fiche, e-mails, appels, rendez-vous), <strong>et supprime-la aussi dans Lemlist</strong>
+      (sinon une nouvelle activité la ferait revenir). Impossible à annuler.
+    </p>
+    <form method="post">
+      <input type="hidden" name="action" value="delete-forever" />
+      <label class="choice"><input type="checkbox" name="confirm" value="1" required /> Je confirme la suppression définitive de {prospectName(prospect)}</label>
+      <button class="btn danger" type="submit">Effacer définitivement</button>
+    </form>
+  </div>
 </AppLayout>

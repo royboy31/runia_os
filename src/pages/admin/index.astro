@@ -24,6 +24,7 @@ const clients = await clientsOverview(env.DB, monthRange(month), new Date().toIS
 
 <AppLayout title="Clients">
   <h1>Clients</h1>
+  {Astro.url.searchParams.has("supprime") && <div class="flash ok">Client supprimé avec toutes ses données ({Number(Astro.url.searchParams.get("supprime")) || 0} prospects effacés).</div>}
   <p class="sub">Les clients de Runia et leurs rendez-vous de {frMonth(month)} (par date du rendez-vous). Facturable = qualifié et honoré.</p>
 
   {

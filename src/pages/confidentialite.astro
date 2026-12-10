@@ -1,0 +1,28 @@
+---
+// Public privacy notice: what Runia OS stores and why. Factual description of the app; Runia
+// validates the wording (and adds its legal details) before the production release.
+import AuthLayout from "../layouts/AuthLayout.astro";
+---
+
+<AuthLayout title="Confidentialité">
+  <h1>Confidentialité</h1>
+  <div style="line-height:1.6;font-size:14.5px">
+    <p>Runia OS est l'outil de suivi de Runia (prospection B2B, Liège). Il montre à chaque client ses rendez-vous et ses résultats, et aux commerciaux de Runia leurs chiffres.</p>
+    <h2>Ce qui est enregistré</h2>
+    <ul>
+      <li><strong>Utilisateurs</strong> : nom, adresse e-mail, mot de passe (jamais en clair : seulement une empreinte), date de dernière connexion.</li>
+      <li><strong>Prospects contactés pour un client</strong> : nom, entreprise, fonction, e-mail et téléphone professionnels ; dates des e-mails envoyés, ouverts, cliqués ou répondus (sans le contenu des e-mails) ; appels (date, durée, résultat) ; rendez-vous et avis du client.</li>
+      <li><strong>Sécurité</strong> : sessions de connexion (14 jours) et tentatives de connexion échouées (15 minutes, sous forme d'empreinte).</li>
+    </ul>
+    <h2>Où et pour combien de temps</h2>
+    <ul>
+      <li>Les données sont hébergées par Cloudflare dans l'Union européenne.</li>
+      <li>Chaque client ne voit que ses propres données.</li>
+      <li>À la fin d'une mission, Runia peut supprimer définitivement le client et toutes ses données. Un prospect peut demander à être effacé à tout moment.</li>
+      <li>Aucune donnée n'est vendue ni utilisée pour de la publicité.</li>
+    </ul>
+    <h2>Tes droits</h2>
+    <p>Pour consulter, corriger ou effacer tes données, contacte Runia. Tu peux aussi introduire une réclamation auprès de l'Autorité de protection des données (Belgique).</p>
+  </div>
+  <a class="btn secondary" href="/connexion">Retour</a>
+</AuthLayout>
