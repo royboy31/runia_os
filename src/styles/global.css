@@ -33,7 +33,7 @@ h2 { font-size: 18px; margin: 28px 0 12px; }
 .side .spacer { flex: 1; }
 .side .me { font-size: 13px; opacity: .8; padding: 12px; border-top: 1px solid rgba(255,255,255,.15); }
 .side .me button { background: none; border: 0; color: inherit; text-decoration: underline; padding: 0; margin-top: 6px; cursor: pointer; font: inherit; }
-.main { padding: 36px clamp(16px, 4vw, 48px); max-width: 1180px; width: 100%; }
+.main { padding: 36px clamp(16px, 4vw, 48px); max-width: 1440px; width: 100%; }
 @media (max-width: 800px) {
   .shell { grid-template-columns: 1fr; }
   .side { flex-direction: row; flex-wrap: wrap; padding: 12px; }
@@ -73,7 +73,7 @@ input, select { width: 100%; padding: 10px 12px; border: 1px solid #d6d1c4; bord
 .btn.small { padding: 6px 10px; font-size: 13px; }
 .btn.danger { background: var(--danger); }
 .inline { display: inline; }
-.badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: #efece4; color: var(--muted); }
+.badge { white-space: nowrap; display: inline-block; font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: #efece4; color: var(--muted); }
 .badge.ok { background: #dcfce7; color: var(--ok); }
 .badge.warn { background: #ffedd5; color: #9a3412; }
 .flash { border-radius: 10px; padding: 12px 14px; margin-bottom: 16px; font-size: 14px; }
