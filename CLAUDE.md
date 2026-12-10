@@ -64,6 +64,8 @@ merging `develop` into `main`.
   page). Everything it creates has `source = 'demo'`.
 - `src/lib/mail.ts` (Brevo emails: invitation, reset; off until `BREVO_API_KEY` + `MAIL_FROM` exist) and
   `src/lib/weekly.ts` (Monday client email, also needs `WEEKLY_EMAIL = on`; preview at `/admin/clients/<id>/email-hebdo`).
+- `src/lib/flunter.ts` (read-only Flunter API: key check, encrypted key, setter ↔ Flunter user; sync after Phase 0),
+  `src/lib/privacy.ts` (delete a client or a prospect forever), `src/lib/health.ts` (`/admin/sante`).
 - `src/worker.ts`: Worker entry (Astro's `fetch` + the cron `scheduled` handler: Lemlist every 30 min, weekly email Mondays 07:00 UTC).
 - `src/lib/*` is plain TypeScript with `.ts` import extensions and no Astro imports, so tests run in
   Node directly. Do not use TypeScript-only runtime syntax there (enums, constructor parameter properties).

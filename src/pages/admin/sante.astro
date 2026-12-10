@@ -29,11 +29,11 @@ const cronLate = !r.counts.last_cron || now - Date.parse(r.counts.last_cron) > 3
       <div class="value" style="font-size:20px">{mailOn ? "Activés" : "Désactivés"}</div>
       <div class="hint">{mailOn ? `E-mail hebdo : ${weeklyOn ? "activé" : "désactivé"}` : "Les liens sont à transmettre à la main"}</div>
     </div>
-    <div class="tile">
+    <a class="tile" href="/admin/flunter" style="text-decoration:none;color:inherit">
       <div class="label">Flunter</div>
-      <div class="value" style="font-size:20px">{r.counts.flunter_calls ? "Connecté" : "Pas connecté"}</div>
-      <div class="hint">{fmtInt(r.counts.flunter_calls)} appels importés</div>
-    </div>
+      <div class="value" style="font-size:20px">{r.counts.flunter_key ? "Clé enregistrée" : "Pas de clé"}</div>
+      <div class="hint">{fmtInt(r.counts.flunter_calls)} appels importés · gérer →</div>
+    </a>
     <div class="tile">
       <div class="label">E-mails hebdo envoyés</div>
       <div class="value" style="font-size:20px">{fmtInt(r.weekly.n)}</div>

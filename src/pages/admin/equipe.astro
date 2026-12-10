@@ -41,7 +41,7 @@ const staff = await listUsers(env.DB, { staffOnly: true });
 
 <AppLayout title="Équipe">
   <h1>Équipe</h1>
-  <p class="sub">Les administrateurs et les commerciaux de Runia.</p>
+  <p class="sub">Les administrateurs et les commerciaux de Runia. Relier chaque commercial à son utilisateur Flunter : <a href="/admin/flunter">page Flunter</a>.</p>
 
   {error && <div class="flash error">{error}</div>}
   {link && <AccessLinkCard link={link} />}

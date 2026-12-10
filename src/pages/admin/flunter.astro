@@ -1,0 +1,114 @@
+---
+// Flunter connection (one account for Runia) and the link between each setter and their Flunter user.
+import { env } from "cloudflare:workers";
+import AppLayout from "../../layouts/AppLayout.astro";
+import { field, frDate } from "../../lib/http.ts";
+import { FlunterError, getFlunterAccount, setFlunterKey, setSetterFlunterId } from "../../lib/flunter.ts";
+import { frDateTime } from "../../lib/time.ts";
+
+let ok = "";
+let error = "";
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  try {
+    if (field(form, "action") === "key") {
+      const org = await setFlunterKey(env.DB, env.ENC_KEY, String(form.get("key") ?? ""));
+      ok = `Clé Flunter vérifiée et enregistrée (${org}).`;
+    } else if (field(form, "action") === "setter") {
+      await setSetterFlunterId(env.DB, field(form, "user"), field(form, "flunter_id"));
+      ok = "Lien enregistré.";
+    }
+  } catch (e) {
+    if (!(e instanceof FlunterError)) throw e;
+    error = e.message;
+  }
+}
+const account = await getFlunterAccount(env.DB);
+const { results: setters } = await env.DB
+  .prepare(
+    `SELECT u.id, u.name, u.email, u.active, s.flunter_user_id FROM users u JOIN setters s ON s.user_id = u.id
+      WHERE u.email NOT LIKE '%.invalid' ORDER BY u.active DESC, u.name COLLATE NOCASE`,
+  )
+  .all<{ id: string; name: string; email: string; active: number; flunter_user_id: string | null }>();
+---
+
+<AppLayout title="Flunter">
+  <p class="sub" style="margin-bottom:8px"><a href="/admin/sante">← Santé</a></p>
+  <h1>Flunter</h1>
+  <p class="sub">
+    L'outil d'appel des commerciaux. Runia OS le lit seulement (jamais d'écriture). La lecture des appels et des rendez-vous sera branchée après l'analyse de l'API
+    (phase 0).
+  </p>
+  {ok && <div class="flash ok">{ok}</div>}
+  {error && <div class="flash error">{error}</div>}
+
+  <div class="grid-2">
+    <div class="card">
+      <strong>Connexion</strong>
+      {
+        account ? (
+          <dl class="facts" style="margin-top:12px">
+            <dt>Compte</dt>
+            <dd>{account.org_name ?? "—"}</dd>
+            <dt>Clé</dt>
+            <dd>…{account.key_last4}</dd>
+            <dt>Ajoutée le</dt>
+            <dd>{frDate(account.connected_at)}</dd>
+            <dt>Dernière lecture</dt>
+            <dd>{account.last_ok_at ? frDateTime(account.last_ok_at) : "Pas encore (synchronisation pas encore construite)"}</dd>
+          </dl>
+        ) : (
+          <p class="muted" style="margin:10px 0 0">Pas encore de clé Flunter.</p>
+        )
+      }
+    </div>
+    <div class="card">
+      <strong>{account ? "Remplacer la clé" : "Ajouter la clé"}</strong>
+      <form method="post" style="margin-top:12px" autocomplete="off">
+        <input type="hidden" name="action" value="key" />
+        <label for="key">Clé API Flunter</label>
+        <input id="key" name="key" type="password" required autocomplete="off" />
+        <button class="btn" type="submit">Vérifier et enregistrer</button>
+      </form>
+      <p class="muted" style="font-size:13px;margin:10px 0 0">La clé est vérifiée par une lecture, puis chiffrée. Seuls ses 4 derniers caractères restent visibles.</p>
+    </div>
+  </div>
+
+  <h2>Commerciaux ↔ utilisateurs Flunter</h2>
+  <p class="sub" style="margin-top:-6px">Pour compter les appels de chacun. L'identifiant se trouve dans Flunter (la liste sera proposée ici une fois l'API analysée).</p>
+  {
+    setters.length ? (
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Commercial</th>
+              <th>Identifiant Flunter</th>
+            </tr>
+          </thead>
+          <tbody>
+            {setters.map((s) => (
+              <tr>
+                <td>
+                  <strong>{s.name}</strong>
+                  {!s.active && <span class="badge" style="margin-left:6px">Désactivé</span>}
+                  <div class="muted" style="font-size:12.5px">{s.email}</div>
+                </td>
+                <td>
+                  <form method="post" class="inline" style="display:flex;gap:8px;align-items:center">
+                    <input type="hidden" name="action" value="setter" />
+                    <input type="hidden" name="user" value={s.id} />
+                    <input name="flunter_id" value={s.flunter_user_id ?? ""} maxlength="100" style="max-width:240px;margin:0" placeholder="Pas relié" />
+                    <button class="btn small secondary" type="submit">Enregistrer</button>
+                  </form>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : (
+      <div class="card muted">Pas encore de commercial : invite-les depuis la page Équipe.</div>
+    )
+  }
+</AppLayout>
