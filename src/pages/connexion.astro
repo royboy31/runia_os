@@ -1,7 +1,7 @@
 ---
 import { env } from "cloudflare:workers";
 import AuthLayout from "../layouts/AuthLayout.astro";
-import { HOME, login, purgeExpired } from "../lib/auth.ts";
+import { HOME, login, purgeExpired, TooManyAttempts } from "../lib/auth.ts";
 import { field, setSessionCookie } from "../lib/http.ts";
 
 const current = Astro.locals.user;
@@ -12,14 +12,21 @@ let email = "";
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   email = field(form, "email");
-  const result = await login(env.DB, email, String(form.get("password") ?? ""));
-  if (result) {
-    setSessionCookie(Astro.cookies, Astro.url, result.token);
-    await purgeExpired(env.DB);
-    return Astro.redirect(HOME[result.user.role]);
+  const ip = Astro.request.headers.get("cf-connecting-ip") ?? "";
+  try {
+    const result = await login(env.DB, email, String(form.get("password") ?? ""), { ip });
+    if (result) {
+      setSessionCookie(Astro.cookies, Astro.url, result.token);
+      await purgeExpired(env.DB);
+      return Astro.redirect(HOME[result.user.role]);
+    }
+    error = "E-mail ou mot de passe incorrect.";
+    Astro.response.status = 401;
+  } catch (e) {
+    if (!(e instanceof TooManyAttempts)) throw e;
+    error = e.message;
+    Astro.response.status = 429;
   }
-  error = "E-mail ou mot de passe incorrect.";
-  Astro.response.status = 401;
 }
 ---
 

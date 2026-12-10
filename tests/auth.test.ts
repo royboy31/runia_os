@@ -5,7 +5,12 @@ import {
   createAuthToken,
   getSessionUser,
   login,
+  LOGIN_WINDOW_MS,
   logout,
+  MAX_FAILURES_PER_EMAIL,
+  MAX_FAILURES_PER_IP,
+  purgeExpired,
+  TooManyAttempts,
   peekAuthToken,
   RESET_TTL_MS,
   SESSION_TTL_MS,
@@ -121,4 +126,33 @@ test("roles: client users need a client, staff users never have one", async () =
   const row = await db.prepare("SELECT client_id FROM users WHERE id = ?").bind(s.userId).first<{ client_id: string | null }>();
   assert.equal(row?.client_id, null, "setter is never attached to a client");
   await assert.rejects(() => inviteUser(db, { email: "S@runia.test", name: "Dup", role: "admin" }), /existe déjà/);
+});
+
+test("login limit: 5 wrong passwords lock the email for 15 minutes, even with the right password", async () => {
+  const db = createTestDb();
+  const inv = await inviteUser(db, { email: "limit@runia.test", name: "Limit", role: "admin" });
+  await setPasswordWithToken(db, inv.token, "invite", PW);
+  const t0 = Date.now();
+  for (let i = 0; i < MAX_FAILURES_PER_EMAIL; i++) assert.equal(await login(db, "Limit@runia.test", "wrong password!", { ip: `10.0.0.${i}`, now: t0 + i }), null);
+  await assert.rejects(() => login(db, "limit@runia.test", PW, { ip: "10.0.0.99", now: t0 + 10 }), TooManyAttempts);
+  // After the window, the right password works again and clears the counter.
+  assert.ok(await login(db, "limit@runia.test", PW, { now: t0 + LOGIN_WINDOW_MS + 10 }));
+  assert.equal(await login(db, "limit@runia.test", "wrong password!", { now: t0 + LOGIN_WINDOW_MS + 20 }), null);
+  assert.ok(await login(db, "limit@runia.test", PW, { now: t0 + LOGIN_WINDOW_MS + 30 }));
+  // Nothing readable is stored.
+  const keys = (await db.prepare("SELECT key FROM login_failures").all<{ key: string }>()).results;
+  assert.ok(keys.every((k) => /^[0-9a-f]{64}$/.test(k.key)));
+});
+
+test("login limit: one IP guessing many accounts is stopped, other IPs are not", async () => {
+  const db = createTestDb();
+  const inv = await inviteUser(db, { email: "victim@runia.test", name: "Victim", role: "admin" });
+  await setPasswordWithToken(db, inv.token, "invite", PW);
+  const t0 = Date.now();
+  for (let i = 0; i < MAX_FAILURES_PER_IP; i++) await login(db, `guess${i}@runia.test`, "wrong password!", { ip: "203.0.113.9", now: t0 + i });
+  await assert.rejects(() => login(db, "victim@runia.test", PW, { ip: "203.0.113.9", now: t0 + 100 }), TooManyAttempts);
+  assert.ok(await login(db, "victim@runia.test", PW, { ip: "198.51.100.1", now: t0 + 100 }));
+  // Expired failures are purged.
+  await purgeExpired(db, t0 + LOGIN_WINDOW_MS + 1000);
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM login_failures").first<{ n: number }>())!.n, 0);
 });

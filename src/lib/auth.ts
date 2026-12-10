@@ -20,6 +20,14 @@ export const INVITE_TTL_MS = 7 * 24 * 3600 * 1000;
 export const RESET_TTL_MS = 2 * 3600 * 1000;
 export const MIN_PASSWORD_LENGTH = 10;
 
+// Login attempt limit: after too many wrong passwords in the window, login is refused (even with
+// the right password) until the window has passed. Per email address and per IP address.
+export const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+export const MAX_FAILURES_PER_EMAIL = 5;
+export const MAX_FAILURES_PER_IP = 20;
+
+export class TooManyAttempts extends Error {}
+
 /** Home page of each role. */
 export const HOME: Record<Role, string> = { admin: "/admin", setter: "/commercial", client: "/client" };
 
@@ -52,16 +60,48 @@ export async function createSession(db: Db, userId: string, now = Date.now()): P
   return token;
 }
 
-/** Checks email + password. Returns a new session token, or null (same answer for every failure). */
-export async function login(db: Db, email: string, password: string): Promise<{ token: string; user: SessionUser } | null> {
+const failureKeys = async (email: string, ip: string) => ({
+  email: await sha256Hex(`email:${email.trim().toLowerCase()}`),
+  ip: ip ? await sha256Hex(`ip:${ip}`) : null,
+});
+
+/**
+ * Checks email + password. Returns a new session token, or null (same answer for every failure).
+ * Throws TooManyAttempts when the email or the IP address had too many recent failures.
+ */
+export async function login(
+  db: Db,
+  email: string,
+  password: string,
+  opts: { ip?: string; now?: number } = {},
+): Promise<{ token: string; user: SessionUser } | null> {
+  const now = opts.now ?? Date.now();
+  const keys = await failureKeys(email, opts.ip ?? "");
+  const counts = await db
+    .prepare("SELECT count(CASE WHEN key = ?1 THEN 1 END) AS by_email, count(CASE WHEN key = ?2 THEN 1 END) AS by_ip FROM login_failures WHERE key IN (?1, ?2) AND at > ?3")
+    .bind(keys.email, keys.ip ?? keys.email, now - LOGIN_WINDOW_MS)
+    .first<{ by_email: number; by_ip: number }>();
+  if ((counts?.by_email ?? 0) >= MAX_FAILURES_PER_EMAIL || (keys.ip && (counts?.by_ip ?? 0) >= MAX_FAILURES_PER_IP)) {
+    throw new TooManyAttempts("Trop de tentatives. Réessaie dans 15 minutes ou demande un nouveau lien à Runia.");
+  }
+
   const row = await db
     .prepare("SELECT id, email, name, role, client_id, password_hash FROM users WHERE email = ? AND active = 1")
     .bind(email.trim())
     .first<UserRow>();
   const ok = await verifyPassword(password, row?.password_hash ?? DUMMY_HASH);
-  if (!row || !row.password_hash || !ok) return null;
-  const token = await createSession(db, row.id);
-  await db.prepare("UPDATE users SET last_login_at = ? WHERE id = ?").bind(new Date().toISOString(), row.id).run();
+  if (!row || !row.password_hash || !ok) {
+    await db.batch([
+      db.prepare("INSERT INTO login_failures (key, at) VALUES (?, ?)").bind(keys.email, now),
+      ...(keys.ip ? [db.prepare("INSERT INTO login_failures (key, at) VALUES (?, ?)").bind(keys.ip, now)] : []),
+    ]);
+    return null;
+  }
+  const token = await createSession(db, row.id, now);
+  await db.batch([
+    db.prepare("UPDATE users SET last_login_at = ? WHERE id = ?").bind(new Date(now).toISOString(), row.id),
+    db.prepare("DELETE FROM login_failures WHERE key = ?").bind(keys.email),
+  ]);
   return { token, user: toSessionUser(row) };
 }
 
@@ -145,5 +185,6 @@ export async function purgeExpired(db: Db, now = Date.now()): Promise<void> {
   await db.batch([
     db.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(now),
     db.prepare("DELETE FROM auth_tokens WHERE expires_at <= ?").bind(now),
+    db.prepare("DELETE FROM login_failures WHERE at <= ?").bind(now - LOGIN_WINDOW_MS),
   ]);
 }
