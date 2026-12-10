@@ -158,7 +158,7 @@ export async function prospectHistory(db: Db, clientId: string, prospectId: stri
       .bind(prospectId, clientId)
       .all<{ at: string; answered: number; duration_s: number; outcome: string | null }>(),
     db
-      .prepare("SELECT created_at AS at, meeting_at, status FROM meetings WHERE prospect_id = ? AND client_id = ?")
+      .prepare("SELECT coalesce(call_at, created_at) AS at, meeting_at, status FROM meetings WHERE prospect_id = ? AND client_id = ?")
       .bind(prospectId, clientId)
       .all<{ at: string; meeting_at: string; status: string }>(),
     db
