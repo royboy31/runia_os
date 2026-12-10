@@ -72,7 +72,7 @@ prospect history, À recontacter / Demandes de mail with CSV, résultats), sette
 classement, À traiter, rendez-vous de demain), admin (clients overview, rendez-vous + billable count,
 classement + goals, À attribuer).
 Not built yet: Flunter sync (after Phase 0: it will fill `calls`, `meetings` and `follow_ups`; until then
-only demo data exists there), Brevo emails (invitations and resets are copied links until then),
-login rate limiting. Leaderboard points (`POINTS_PER_MEETING`) are a placeholder until Runia decides.
+only demo data exists there), Brevo emails (invitations and resets are copied links until then).
+Login attempts are limited (5 per email, 20 per IP, 15 min; `login_failures`). Leaderboard points (`POINTS_PER_MEETING`) are a placeholder until Runia decides.
 Workers Free limits each run to 50 subrequests: `MAX_PAGES_PER_RUN` in `lemlist-sync.ts` can go up on
 Workers Paid.
