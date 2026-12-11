@@ -17,8 +17,9 @@ const campaignParam = Astro.url.searchParams.get("campagne") ?? "";
 const campaign = campaigns.find((c) => c.id === campaignParam);
 const range = monthRange(month);
 
-const [phone, email, perDay, monthly] = await Promise.all([
+const [phone, verdicts, email, perDay, monthly] = await Promise.all([
   scope.phoneTotals(range),
+  scope.meetingVerdicts(range),
   scope.emailTotals(range, campaign?.id),
   scope.callsPerDay(range),
   scope.monthlyTotals(months.slice(0, 6), campaign?.id),
@@ -69,6 +70,30 @@ const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`
     <div class="tile">
       <div class="label">Demandes de mail</div>
       <div class="value">{fmtInt(phone.emailRequests)}</div>
+    </div>
+  </div>
+
+  <div class="section-label">Rendez-vous passés · {frMonth(month)} <span class="muted" style="font-weight:500">(ton avis sur chaque rendez-vous)</span></div>
+  <div class="tiles small">
+    <div class="tile">
+      <div class="label">Rendez-vous passés</div>
+      <div class="value">{fmtInt(verdicts.held)}</div>
+      {verdicts.awaiting > 0 && <div class="hint"><a href="/client/rendez-vous?vue=passes">{fmtInt(verdicts.awaiting)} sans avis</a></div>}
+    </div>
+    <div class="tile">
+      <div class="label">Qualifiés</div>
+      <div class="value">{fmtInt(verdicts.qualified)}</div>
+      <div class="hint">{fmtInt(verdicts.notQualified)} pas qualifiés</div>
+    </div>
+    <div class="tile">
+      <div class="label">Honorés</div>
+      <div class="value">{fmtInt(verdicts.attended)}</div>
+      <div class="hint">{pct(verdicts.attended, verdicts.held)} des rendez-vous passés</div>
+    </div>
+    <div class="tile">
+      <div class="label">No-show</div>
+      <div class="value">{fmtInt(verdicts.noShow)}</div>
+      <div class="hint">{pct(verdicts.noShow, verdicts.held)} des rendez-vous passés</div>
     </div>
   </div>
 

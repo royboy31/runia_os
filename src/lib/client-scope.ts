@@ -7,7 +7,7 @@
 import type { Db } from "./db.ts";
 import type { SessionUser } from "./auth.ts";
 import type { Range } from "./time.ts";
-import { callsPerDay, emailTotals, lemlistCampaigns, monthlyTotals, phoneTotals } from "./reporting.ts";
+import { callsPerDay, emailTotals, lemlistCampaigns, meetingVerdicts, monthlyTotals, phoneTotals } from "./reporting.ts";
 import { getProspect, listProspects, prospectCounts, type ProspectQuery } from "./prospects.ts";
 import { getMeeting, listFollowUps, listMeetings, prospectHistory, setMeetingFeedback } from "./meetings.ts";
 
@@ -73,6 +73,10 @@ export function clientScope(db: Db, user: SessionUser | null) {
 
     phoneTotals(range: Range) {
       return phoneTotals(db, clientId, range);
+    },
+
+    meetingVerdicts(range: Range) {
+      return meetingVerdicts(db, clientId, range);
     },
 
     monthlyTotals(months: string[], campaignId?: string) {

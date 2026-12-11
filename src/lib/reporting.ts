@@ -19,6 +19,36 @@ export interface PhoneTotals {
   emailRequests: number;
 }
 
+export interface MeetingVerdicts {
+  held: number; // meetings that took place in the period (not cancelled)
+  qualified: number;
+  notQualified: number;
+  attended: number;
+  noShow: number;
+  awaiting: number; // held, but qualification or attendance not given yet
+}
+
+/**
+ * The client's own verdicts on the meetings held in a period (by meeting date, cancelled ones left out).
+ * Unknown attendance is counted as "awaiting", never as a no-show.
+ */
+export async function meetingVerdicts(db: Db, clientId: string, range: Range, now: Date = new Date()): Promise<MeetingVerdicts> {
+  const to = range.to < now.toISOString() ? range.to : now.toISOString();
+  const r = await db
+    .prepare(
+      `SELECT count(*) AS held,
+              count(CASE WHEN qualification = 'qualified' THEN 1 END) AS qualified,
+              count(CASE WHEN qualification = 'not_qualified' THEN 1 END) AS notQualified,
+              count(CASE WHEN attendance = 'attended' THEN 1 END) AS attended,
+              count(CASE WHEN attendance = 'no_show' THEN 1 END) AS noShow,
+              count(CASE WHEN qualification IS NULL OR attendance IS NULL THEN 1 END) AS awaiting
+         FROM meetings WHERE client_id = ?1 AND status <> 'cancelled' AND meeting_at >= ?2 AND meeting_at < ?3`,
+    )
+    .bind(clientId, range.from, to)
+    .first<MeetingVerdicts>();
+  return { held: r?.held ?? 0, qualified: r?.qualified ?? 0, notQualified: r?.notQualified ?? 0, attended: r?.attended ?? 0, noShow: r?.noShow ?? 0, awaiting: r?.awaiting ?? 0 };
+}
+
 /** sent = emails sent; opened/replied/interested = distinct prospects (one person opening 5 times counts once). */
 export async function emailTotals(db: Db, clientId: string, range: Range, campaignId?: string): Promise<EmailTotals> {
   const row = await db

@@ -115,6 +115,19 @@ test("totals, months and calls per day count only the user's own client, never u
   assert.equal((await A.emailTotals({ from: "2000-01-01T00:00:00Z", to: "2100-01-01T00:00:00Z" })).sent, ownSent);
   const months = lastMonths(6);
   assert.equal((await A.monthlyTotals(months)).reduce((s, m) => s + m.sent, 0), ownSent);
+  // Meeting verdicts: only A's meetings, the same numbers as counted straight from A's rows.
+  const all = { from: "2000-01-01T00:00:00Z", to: "2100-01-01T00:00:00Z" };
+  const v = await A.meetingVerdicts(all);
+  const own = (await db
+    .prepare(
+      `SELECT count(*) AS held, count(CASE WHEN attendance = 'no_show' THEN 1 END) AS noShow, count(CASE WHEN qualification = 'qualified' THEN 1 END) AS qualified
+         FROM meetings WHERE client_id = ? AND status <> 'cancelled' AND meeting_at < ?`,
+    )
+    .bind(a, new Date().toISOString())
+    .first<{ held: number; noShow: number; qualified: number }>())!;
+  assert.deepEqual([v.held, v.noShow, v.qualified], [own.held, own.noShow, own.qualified]);
+  const allHeld = (await db.prepare("SELECT count(*) AS n FROM meetings WHERE status <> 'cancelled' AND meeting_at < ?").bind(new Date().toISOString()).first<{ n: number }>())!.n;
+  assert.ok(allHeld > own.held, "B's meetings exist and are not counted for A");
   // A campaign id of client B gives A nothing.
   const campaignB = (await clientScope(db, { id: "x", email: "x", name: "x", role: "client", clientId: b }).campaigns())[0].id;
   assert.equal((await A.emailTotals(monthRange(currentMonth()), campaignB)).sent, 0);
