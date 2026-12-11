@@ -3,17 +3,30 @@
 import { env } from "cloudflare:workers";
 import AppLayout from "../../layouts/AppLayout.astro";
 import { field, frDate } from "../../lib/http.ts";
-import { FlunterError, getFlunterAccount, setFlunterKey, setSetterFlunterId } from "../../lib/flunter.ts";
+import { exploreFlunter, FlunterError, getFlunterAccount, getFlunterKey, importFlunterKey, setFlunterKey, setSetterFlunterId, type FlunterOverview } from "../../lib/flunter.ts";
 import { frDateTime } from "../../lib/time.ts";
 
 let ok = "";
 let error = "";
+let overview: FlunterOverview | null = null;
+// A key handed over by runia-connect as the FLUNTER_IMPORT_KEY secret is imported once, when none is stored.
+try {
+  const org = await importFlunterKey(env.DB, env.ENC_KEY, env.FLUNTER_IMPORT_KEY);
+  if (org) ok = `Clé Flunter transmise par Runia importée (${org}).`;
+} catch (e) {
+  if (!(e instanceof FlunterError)) throw e;
+  error = `Import de la clé transmise : ${e.message}`;
+}
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   try {
     if (field(form, "action") === "key") {
       const org = await setFlunterKey(env.DB, env.ENC_KEY, String(form.get("key") ?? ""));
       ok = `Clé Flunter vérifiée et enregistrée (${org}).`;
+    } else if (field(form, "action") === "explore") {
+      const key = await getFlunterKey(env.DB, env.ENC_KEY);
+      if (!key) throw new FlunterError("Pas encore de clé Flunter.", 0);
+      overview = await exploreFlunter(key);
     } else if (field(form, "action") === "setter") {
       await setSetterFlunterId(env.DB, field(form, "user"), field(form, "flunter_id"));
       ok = "Lien enregistré.";
@@ -73,6 +86,74 @@ const { results: setters } = await env.DB
       <p class="muted" style="font-size:13px;margin:10px 0 0">La clé est vérifiée par une lecture, puis chiffrée. Seuls ses 4 derniers caractères restent visibles.</p>
     </div>
   </div>
+
+  {
+    account && (
+      <div class="card" style="margin-top:16px">
+        <strong>Explorer le compte Flunter (phase 0)</strong>
+        <p class="muted" style="font-size:13px;margin:6px 0 10px">
+          Lecture seule : utilisateurs, espaces, campagnes, issues d'appel et volumes des 30 derniers jours. Aucune donnée de prospect n'est affichée, seulement la
+          structure d'un appel et d'une tâche.
+        </p>
+        <form method="post">
+          <input type="hidden" name="action" value="explore" />
+          <button class="btn secondary" type="submit">Lire le compte Flunter</button>
+        </form>
+      </div>
+    )
+  }
+  {
+    overview && (
+      <div class="card" style="margin-top:16px">
+        {overview.errors.length > 0 && (
+          <div class="flash error">
+            {overview.errors.map((e) => (
+              <div>{e}</div>
+            ))}
+          </div>
+        )}
+        <h3>Utilisateurs ({overview.users.length})</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Nom</th>
+                <th>Email</th>
+                <th>Rôle</th>
+                <th>Identifiant Flunter</th>
+              </tr>
+            </thead>
+            <tbody>
+              {overview.users.map((u) => (
+                <tr>
+                  <td>{u.name}</td>
+                  <td>{u.email}</td>
+                  <td>{u.role}</td>
+                  <td><code>{u.uuid}</code></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <h3>Espaces de travail ({overview.workspaces.length})</h3>
+        <p>{overview.workspaces.map((w) => w.name).join(" · ") || "—"}</p>
+        <h3>Campagnes ({overview.campaigns.total ?? overview.campaigns.names.length})</h3>
+        <p>{overview.campaigns.names.join(" · ") || "—"}</p>
+        <h3>Appels, 30 derniers jours : {overview.calls30d.total ?? "?"}</h3>
+        <p>{overview.calls30d.byStatus.map((s) => `${s.status} ${s.n ?? "?"}`).join(" · ")}</p>
+        {overview.stats30d && <p class="muted">{Object.entries(overview.stats30d).map(([k, v]) => `${k} ${v}`).join(" · ")}</p>}
+        <h3>Tâches (rappels)</h3>
+        <p>{overview.tasks.map((t) => `${t.status} ${t.n ?? "?"}`).join(" · ")}</p>
+        <p>Contacts : {overview.contactsTotal ?? "?"}</p>
+        <h3>Issues d'appel ({overview.outcomes.length})</h3>
+        <p>{overview.outcomes.map((o) => `${o.id} ${o.label}${o.group ? ` (${o.group})` : ""}`).join(" · ") || "—"}</p>
+        <h3>Structure d'un appel</h3>
+        <pre style="white-space:pre-wrap;font-size:12px">{overview.callShape.join("\n") || "Aucun appel sur 30 jours."}</pre>
+        <h3>Structure d'une tâche</h3>
+        <pre style="white-space:pre-wrap;font-size:12px">{overview.taskShape.join("\n") || "Aucune tâche."}</pre>
+      </div>
+    )
+  }
 
   <h2>Commerciaux ↔ utilisateurs Flunter</h2>
   <p class="sub" style="margin-top:-6px">Pour compter les appels de chacun. L'identifiant se trouve dans Flunter (la liste sera proposée ici une fois l'API analysée).</p>

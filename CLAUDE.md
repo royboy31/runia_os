@@ -64,7 +64,10 @@ merging `develop` into `main`.
   page). Everything it creates has `source = 'demo'`.
 - `src/lib/mail.ts` (Brevo emails: invitation, reset; off until `BREVO_API_KEY` + `MAIL_FROM` exist) and
   `src/lib/weekly.ts` (Monday client email, also needs `WEEKLY_EMAIL = on`; preview at `/admin/clients/<id>/email-hebdo`).
-- `src/lib/flunter.ts` (read-only Flunter API: key check, encrypted key, setter ↔ Flunter user; sync after Phase 0),
+- `src/lib/flunter.ts` (read-only Flunter API: key check, encrypted key, one-time import of the `FLUNTER_IMPORT_KEY` secret,
+  setter ↔ Flunter user, Phase 0 explorer on `/admin/flunter` that shows counts, labels and field structure only; sync after Phase 0).
+  API docs: https://api.flunter.com/v1/doc (OpenAPI: /v1/doc.json). No webhooks and **no meetings endpoint**: booked meetings
+  go to the CRM, so a meeting must come from a call outcome ("success" group) or a setter's confirmation.
   `src/lib/privacy.ts` (delete a client or a prospect forever), `src/lib/health.ts` (`/admin/sante`).
 - `src/worker.ts`: Worker entry (Astro's `fetch` + the cron `scheduled` handler: Lemlist every 30 min, weekly email Monday mornings, retried hourly 07:00–11:00 UTC).
 - `src/lib/*` is plain TypeScript with `.ts` import extensions and no Astro imports, so tests run in

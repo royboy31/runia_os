@@ -3,7 +3,7 @@
 // wrapped in { data }. The calls / meetings endpoints and the sync come after Phase 0.
 
 import type { Db } from "./db.ts";
-import { encryptSecret } from "./crypto.ts";
+import { decryptSecret, encryptSecret } from "./crypto.ts";
 
 const BASE = "https://api.flunter.com/v1";
 
@@ -72,6 +72,140 @@ export async function setFlunterKey(db: Db, encKey: string, rawKey: string, fetc
     .bind(await encryptSecret(encKey, key), key.slice(-4), org, new Date().toISOString())
     .run();
   return org;
+}
+
+/**
+ * One-time import of a key handed over as the FLUNTER_IMPORT_KEY secret (from runia-connect), so the key
+ * never passes through anyone's screen or disk. Only when no key is stored yet; a key an admin saved wins.
+ * Returns the organization name when it imported, null otherwise.
+ */
+export async function importFlunterKey(db: Db, encKey: string, importKey: string | undefined, fetchFn: typeof fetch = fetch): Promise<string | null> {
+  if (!importKey?.trim()) return null;
+  if (await db.prepare("SELECT 1 FROM flunter_account WHERE id = 1").first()) return null;
+  return setFlunterKey(db, encKey, importKey, fetchFn);
+}
+
+/** The stored key, decrypted (server side only, never sent to a page). null when none is stored. */
+export async function getFlunterKey(db: Db, encKey: string): Promise<string | null> {
+  const row = await db.prepare("SELECT key_enc FROM flunter_account WHERE id = 1").first<{ key_enc: string }>();
+  return row ? decryptSecret(encKey, row.key_enc) : null;
+}
+
+// ---- Phase 0: what does Runia's Flunter account hold? -------------------------------------------
+// Read-only overview for the admin page. It returns counts, labels (users, workspaces, campaigns,
+// outcomes) and the *structure* of a call and a task (field names and types), never a prospect's data.
+
+export interface FlunterOverview {
+  users: { uuid: string; name: string; email: string; role: string }[];
+  workspaces: { uuid: string; name: string }[];
+  outcomes: { id: string; label: string; group: string }[];
+  campaigns: { total: number | null; names: string[] };
+  calls30d: { total: number | null; byStatus: { status: string; n: number | null }[] };
+  tasks: { status: string; n: number | null }[];
+  stats30d: Record<string, number> | null;
+  contactsTotal: number | null;
+  callShape: string[];
+  taskShape: string[];
+  errors: string[];
+}
+
+const CALL_STATUS: Record<number, string> = { 0: "Créé", 1: "Lancé", 2: "Sonne", 3: "Connecté", 4: "Pas de réponse", 5: "Occupé", 6: "Annulé", 7: "Terminé", 8: "Échec" };
+const TASK_STATUS: Record<number, string> = { 1: "À faire", 2: "En retard", 3: "Terminée" };
+
+type Json = Record<string, unknown>;
+const obj = (v: unknown): Json => (v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : {});
+/** A list answer: { results } or { data: { results } } or { data: [] }. */
+function listOf(v: unknown): Json[] {
+  const o = obj(v);
+  const d = o.data;
+  const r = o.results ?? obj(d).results ?? d;
+  return Array.isArray(r) ? (r as Json[]) : [];
+}
+function totalOf(v: unknown): number | null {
+  const o = obj(v);
+  const t = o.totalItems ?? obj(o.data).totalItems;
+  return typeof t === "number" ? t : null;
+}
+const str = (v: unknown) => (v == null ? "" : String(v));
+
+/** Field paths and types of a value, without any value: "contact.uuid: string". */
+export function shapeOf(v: unknown, prefix = "", depth = 0, out: string[] = []): string[] {
+  if (out.length >= 80) return out;
+  if (Array.isArray(v)) {
+    out.push(`${prefix}: array(${v.length})`);
+    if (v.length && depth < 4) shapeOf(v[0], prefix + "[]", depth + 1, out);
+  } else if (v && typeof v === "object") {
+    if (prefix) out.push(`${prefix}: object`);
+    if (depth < 4) for (const [k, x] of Object.entries(v)) shapeOf(x, prefix ? `${prefix}.${k}` : k, depth + 1, out);
+  } else {
+    out.push(`${prefix}: ${v === null ? "null" : typeof v}`);
+  }
+  return out;
+}
+
+function isoDay(d: Date) {
+  return d.toISOString().slice(0, 10);
+}
+
+export async function exploreFlunter(key: string, fetchFn: typeof fetch = fetch, now = new Date()): Promise<FlunterOverview> {
+  const errors: string[] = [];
+  const get = async (path: string): Promise<unknown> => {
+    try {
+      return await flunterGet<unknown>(key, path, fetchFn);
+    } catch (e) {
+      errors.push(`${path.split("?")[0]} : ${e instanceof Error ? e.message : e}`);
+      return null;
+    }
+  };
+  const to = isoDay(now);
+  const from = isoDay(new Date(now.getTime() - 29 * 86_400_000));
+  const range = `search[dateRange][from]=${from}&search[dateRange][to]=${to}`;
+
+  const usersRes = await get("/users");
+  const users = listOf(usersRes).map((u) => ({
+    uuid: str(u.uuid),
+    name: str(u.name) || [u.firstName, u.lastName].filter(Boolean).join(" "),
+    email: str(u.email),
+    role: u.isAdmin ? "admin" : u.isManager ? "manager" : "utilisateur",
+  }));
+  const workspaces = listOf(await get("/workspaces?limit=100")).map((w) => ({ uuid: str(w.uuid), name: str(w.name) }));
+
+  const prefs = obj(obj(await get("/organization/preferences")).data);
+  const rawOutcomes = Array.isArray(prefs.outcomes) ? (prefs.outcomes as Json[]) : [];
+  const outcomes = rawOutcomes.map((o) => ({
+    id: str(o.id ?? o.value ?? o.uuid),
+    label: str(o.label ?? o.name ?? o.title),
+    group: str(obj(o.group).slug ?? obj(o.group).name ?? o.group ?? o.slug ?? o.type),
+  }));
+
+  const campaignsRes = await get("/campaigns?limit=200&sort[updatedAt]=DESC");
+  const callsRes = await get(`/calls?limit=1&${range}`);
+  const byStatus: { status: string; n: number | null }[] = [];
+  for (const s of [3, 4, 5, 7, 8]) byStatus.push({ status: CALL_STATUS[s], n: totalOf(await get(`/calls?limit=1&${range}&search[callStatus][]=${s}`)) });
+  const tasks: { status: string; n: number | null }[] = [];
+  let taskSample: unknown = null;
+  for (const s of [1, 2, 3]) {
+    const r = await get(`/tasks?limit=1&search[status][]=${s}`);
+    taskSample ??= listOf(r)[0] ?? null;
+    tasks.push({ status: TASK_STATUS[s], n: totalOf(r) });
+  }
+  const statsRaw = obj(await get(`/statistics/global?${range}`));
+  const statItem = obj(listOf(statsRaw)[0] ?? statsRaw.data);
+  const stats30d = Object.fromEntries(Object.entries(statItem).filter(([, v]) => typeof v === "number")) as Record<string, number>;
+
+  return {
+    users,
+    workspaces,
+    outcomes,
+    campaigns: { total: totalOf(campaignsRes), names: listOf(campaignsRes).map((c) => str(c.name)) },
+    calls30d: { total: totalOf(callsRes), byStatus },
+    tasks,
+    stats30d: Object.keys(stats30d).length ? stats30d : null,
+    contactsTotal: totalOf(await get("/contacts?limit=1")),
+    callShape: listOf(callsRes)[0] ? shapeOf(listOf(callsRes)[0]) : [],
+    taskShape: taskSample ? shapeOf(taskSample) : [],
+    errors,
+  };
 }
 
 /** Links a setter to their Flunter user id (or unlinks with ""). One Flunter user per setter. */
