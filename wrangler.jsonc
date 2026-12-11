@@ -34,7 +34,16 @@
         { "binding": "DB", "database_name": "runia-os-preview", "database_id": "3b1e1ee5-0481-42bf-ad2e-a99c4edba62b", "migrations_dir": "migrations" }
       ],
       "vars": { "APP_ENV": "preview", "APP_URL": "https://runia-os-preview.runia-os.workers.dev", "WEEKLY_EMAIL": "off" },
-      "triggers": { "crons": ["*/30 * * * *", "0 7-11 * * MON"] }
+      "triggers": { "crons": ["*/30 * * * *", "0 7-11 * * MON"] },
+      // Branch previews (`wrangler preview`, every branch except develop) share the preview D1. Cloudflare runs no
+      // cron for them, and secrets are not copied: ENC_KEY is not set there, so saving or syncing API keys only
+      // works on develop/preview.
+      "previews": {
+        "d1_databases": [
+          { "binding": "DB", "database_name": "runia-os-preview", "database_id": "3b1e1ee5-0481-42bf-ad2e-a99c4edba62b", "migrations_dir": "migrations" }
+        ],
+        "vars": { "APP_ENV": "preview", "APP_URL": "https://runia-os-preview.runia-os.workers.dev", "WEEKLY_EMAIL": "off" }
+      }
     }
   }
 }
