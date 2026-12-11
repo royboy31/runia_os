@@ -106,6 +106,7 @@ export interface FlunterOverview {
   contactsTotal: number | null;
   callShape: string[];
   taskShape: string[];
+  prefsShape: string[];
   errors: string[];
 }
 
@@ -129,16 +130,18 @@ function totalOf(v: unknown): number | null {
 const str = (v: unknown) => (v == null ? "" : String(v));
 
 /** Field paths and types of a value, without any value: "contact.uuid: string". */
-export function shapeOf(v: unknown, prefix = "", depth = 0, out: string[] = []): string[] {
-  if (out.length >= 80) return out;
+/** withValues (settings only, never prospect data): every array item and each value, cut at 80 characters. */
+export function shapeOf(v: unknown, prefix = "", depth = 0, out: string[] = [], withValues = false): string[] {
+  if (out.length >= (withValues ? 400 : 80)) return out;
   if (Array.isArray(v)) {
     out.push(`${prefix}: array(${v.length})`);
-    if (v.length && depth < 4) shapeOf(v[0], prefix + "[]", depth + 1, out);
+    if (withValues) v.forEach((x, i) => depth < 5 && shapeOf(x, `${prefix}[${i}]`, depth + 1, out, true));
+    else if (v.length && depth < 4) shapeOf(v[0], prefix + "[]", depth + 1, out);
   } else if (v && typeof v === "object") {
     if (prefix) out.push(`${prefix}: object`);
-    if (depth < 4) for (const [k, x] of Object.entries(v)) shapeOf(x, prefix ? `${prefix}.${k}` : k, depth + 1, out);
+    if (depth < (withValues ? 5 : 4)) for (const [k, x] of Object.entries(v)) shapeOf(x, prefix ? `${prefix}.${k}` : k, depth + 1, out, withValues);
   } else {
-    out.push(`${prefix}: ${v === null ? "null" : typeof v}`);
+    out.push(withValues ? `${prefix}: ${JSON.stringify(v)?.slice(0, 80)}` : `${prefix}: ${v === null ? "null" : typeof v}`);
   }
   return out;
 }
@@ -170,7 +173,8 @@ export async function exploreFlunter(key: string, fetchFn: typeof fetch = fetch,
   }));
   const workspaces = listOf(await get("/workspaces?limit=100")).map((w) => ({ uuid: str(w.uuid), name: str(w.name) }));
 
-  const prefs = obj(obj(await get("/organization/preferences")).data);
+  const prefsRes = await get("/organization/preferences");
+  const prefs = obj(obj(prefsRes).data);
   const rawOutcomes = Array.isArray(prefs.outcomes) ? (prefs.outcomes as Json[]) : [];
   const outcomes = rawOutcomes.map((o) => ({
     id: str(o.id ?? o.value ?? o.uuid),
@@ -204,6 +208,8 @@ export async function exploreFlunter(key: string, fetchFn: typeof fetch = fetch,
     contactsTotal: totalOf(await get("/contacts?limit=1")),
     callShape: listOf(callsRes)[0] ? shapeOf(listOf(callsRes)[0]) : [],
     taskShape: taskSample ? shapeOf(taskSample) : [],
+    // Settings only (labels, no prospect data): kept whole while the outcomes format is not known.
+    prefsShape: prefsRes ? shapeOf(prefsRes, "", 0, [], true) : [],
     errors,
   };
 }

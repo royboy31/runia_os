@@ -147,6 +147,12 @@ const { results: setters } = await env.DB
         <p>Contacts : {overview.contactsTotal ?? "?"}</p>
         <h3>Issues d'appel ({overview.outcomes.length})</h3>
         <p>{overview.outcomes.map((o) => `${o.id} ${o.label}${o.group ? ` (${o.group})` : ""}`).join(" · ") || "—"}</p>
+        {overview.outcomes.length === 0 && (
+          <>
+            <h3>Réglages Flunter (issues non reconnues, affichés en entier)</h3>
+            <pre style="white-space:pre-wrap;font-size:12px">{overview.prefsShape.join("\n") || "Réponse vide."}</pre>
+          </>
+        )}
         <h3>Structure d'un appel</h3>
         <pre style="white-space:pre-wrap;font-size:12px">{overview.callShape.join("\n") || "Aucun appel sur 30 jours."}</pre>
         <h3>Structure d'une tâche</h3>
