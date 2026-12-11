@@ -1,6 +1,6 @@
 // Flunter API (read only). Runia OS never writes to Flunter: only GET requests live here.
-// Confirmed so far: GET /v1/me and GET /v1/organization with the "x-api-key" header, answers
-// wrapped in { data }. The calls / meetings endpoints and the sync come after Phase 0.
+// Header "x-api-key", answers wrapped in { data } (lists: { data: { results, totalItems, totalPages } }).
+// Docs: https://api.flunter.com/v1/doc. The sync that copies calls and callbacks is src/lib/flunter-sync.ts.
 
 import type { Db } from "./db.ts";
 import { decryptSecret, encryptSecret } from "./crypto.ts";
@@ -111,33 +111,71 @@ export interface FlunterOverview {
 }
 
 const CALL_STATUS: Record<number, string> = { 0: "Créé", 1: "Lancé", 2: "Sonne", 3: "Connecté", 4: "Pas de réponse", 5: "Occupé", 6: "Annulé", 7: "Terminé", 8: "Échec" };
-/** Outcome group from its value (ranges from the Flunter API spec). */
-export function outcomeGroup(v: number): string {
+export type OutcomeGroup = "success" | "follow_up" | "refusal" | "unreachable" | "wrong_contact";
+/** Outcome group from its value (fixed ranges from the Flunter API spec, "Call Outcome Groups"). */
+export function outcomeGroupKey(v: number | null | undefined): OutcomeGroup | null {
+  if (v == null || !Number.isFinite(v)) return null;
   const inR = (lo: number, hi: number) => v >= lo && v <= hi;
-  if (v === 1 || inR(17, 25)) return "succès";
-  if (inR(2, 4) || inR(26, 32)) return "à relancer";
-  if (inR(5, 7) || inR(33, 39)) return "refus";
-  if (inR(9, 12) || inR(40, 46)) return "injoignable";
-  if (inR(13, 16) || inR(47, 51)) return "mauvais contact";
-  return "?";
+  if (v === 1 || inR(17, 25)) return "success";
+  if (inR(2, 4) || inR(26, 32)) return "follow_up";
+  if (inR(5, 7) || inR(33, 39)) return "refusal";
+  if (inR(9, 12) || inR(40, 46)) return "unreachable";
+  if (inR(13, 16) || inR(47, 51)) return "wrong_contact";
+  return null;
+}
+export const OUTCOME_GROUP_FR: Record<OutcomeGroup, string> = {
+  success: "succès",
+  follow_up: "à relancer",
+  refusal: "refus",
+  unreachable: "injoignable",
+  wrong_contact: "mauvais contact",
+};
+export function outcomeGroup(v: number): string {
+  const k = outcomeGroupKey(v);
+  return k ? OUTCOME_GROUP_FR[k] : "?";
 }
 const TASK_STATUS: Record<number, string> = { 1: "À faire", 2: "En retard", 3: "Terminée" };
 
-type Json = Record<string, unknown>;
-const obj = (v: unknown): Json => (v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : {});
+export type Json = Record<string, unknown>;
+export const obj = (v: unknown): Json => (v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : {});
 /** A list answer: { results } or { data: { results } } or { data: [] }. */
-function listOf(v: unknown): Json[] {
+export function listOf(v: unknown): Json[] {
   const o = obj(v);
   const d = o.data;
   const r = o.results ?? obj(d).results ?? d;
   return Array.isArray(r) ? (r as Json[]) : [];
 }
-function totalOf(v: unknown): number | null {
+export function totalOf(v: unknown): number | null {
   const o = obj(v);
   const t = o.totalItems ?? obj(o.data).totalItems;
   return typeof t === "number" ? t : null;
 }
+/** Number of pages of a list answer, when given. */
+export function pagesOf(v: unknown): number | null {
+  const o = obj(v);
+  const t = o.totalPages ?? obj(o.data).totalPages;
+  return typeof t === "number" ? t : null;
+}
 const str = (v: unknown) => (v == null ? "" : String(v));
+
+/**
+ * Outcome labels from the organization settings: value -> label. Built-in outcomes come as translation
+ * keys ("outcome.not_interested"); those get the French name of their group instead.
+ */
+export function outcomeLabels(prefsRes: unknown): Map<number, string> {
+  const prefs = obj(obj(prefsRes).data);
+  const raw = Array.isArray(prefs.outcomes) ? (prefs.outcomes as Json[]) : (Object.values(obj(prefs.outcomes)) as Json[]);
+  const out = new Map<number, string>();
+  for (const o of raw) {
+    const v = Number(obj(o).value ?? obj(o).id);
+    if (!Number.isFinite(v)) continue;
+    const label = str(obj(o).label).trim();
+    const g = outcomeGroupKey(v);
+    const fallback = g ? OUTCOME_GROUP_FR[g][0].toUpperCase() + OUTCOME_GROUP_FR[g].slice(1) : "";
+    out.set(v, label && !/^outcome\./.test(label) ? label.slice(0, 120) : fallback || label);
+  }
+  return out;
+}
 
 /** Field paths and types of a value, without any value: "contact.uuid: string". */
 /** withValues (settings only, never prospect data): every array item and each value, cut at 80 characters. */
@@ -238,4 +276,6 @@ export async function setSetterFlunterId(db: Db, setterUserId: string, flunterUs
   }
   const r = await db.prepare("UPDATE setters SET flunter_user_id = ? WHERE user_id = ?").bind(id || null, setterUserId).run();
   if (!r.meta.changes) throw new FlunterError("Commercial introuvable.", 0);
+  // Calls already read for that Flunter user, and not yet counted for anyone, now count for this setter.
+  if (id) await db.prepare("UPDATE calls SET setter_user_id = ? WHERE source = 'flunter' AND flunter_user_id = ? AND setter_user_id IS NULL").bind(setterUserId, id).run();
 }

@@ -27,7 +27,7 @@ const clients = (await listClients(env.DB)).filter((c) => c.status === "active")
 <AppLayout title="À attribuer">
   <h1>À attribuer</h1>
   <p class="sub">
-    Les appels Flunter qu'on ne peut pas rattacher à un client avec certitude. Ils n'apparaissent chez aucun client tant qu'un administrateur ne les a pas attribués.
+    Les appels Flunter qu'on ne peut pas rattacher à un client avec certitude. Ils n'apparaissent chez aucun client tant qu'un administrateur ne les a pas attribués. Un appel est rattaché tout seul quand l'e-mail du contact est celui d'un prospect d'un seul client ; en l'attribuant ici, les autres appels du même contact suivent.
   </p>
   {error && <div class="flash error">{error}</div>}
   {ok && <div class="flash ok">{ok}</div>}
@@ -49,7 +49,10 @@ const clients = (await listClients(env.DB)).filter((c) => c.status === "active")
             {calls.map((c) => (
               <tr>
                 <td style="white-space:nowrap">{frDateTime(c.called_at)}</td>
-                <td>{c.contact_label ?? "—"}</td>
+                <td>
+                  {c.contact_label ?? "—"}
+                  {c.contact_email && <div class="muted" style="font-size:12.5px">{c.contact_email}</div>}
+                </td>
                 <td>{c.campaign_label ?? "—"}</td>
                 <td>{c.setter_name ?? "—"}</td>
                 <td>

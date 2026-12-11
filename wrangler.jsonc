@@ -24,8 +24,8 @@
   // APP_URL: used in emails sent by the cron (no request to take the address from).
   // WEEKLY_EMAIL: "on" sends the Monday client email (also needs the BREVO_API_KEY secret and MAIL_FROM).
   "vars": { "APP_ENV": "production", "APP_URL": "https://runia-os.runia-os.workers.dev", "WEEKLY_EMAIL": "off" },
-  // Lemlist sync every 30 minutes; weekly client email on Monday mornings: first try 07:00 UTC (8:00 or 9:00 in Brussels), hourly retries for failed sends until 11:00 (each client gets it once).
-  "triggers": { "crons": ["*/30 * * * *", "0 7-11 * * MON"] },
+  // Every 15 minutes, taking turns (src/worker.ts): Lemlist sync at :00 and :30, Flunter sync at :15 and :45 (cron triggers are limited per account on Workers Free, and each run stays under the Workers Free per-run limits). Weekly client email on Monday mornings: first try 07:00 UTC (8:00 or 9:00 in Brussels), hourly retries for failed sends until 11:00 (each client gets it once).
+  "triggers": { "crons": ["*/15 * * * *", "0 7-11 * * MON"] },
   "env": {
     "preview": {
       "name": "runia-os-preview",
@@ -34,7 +34,7 @@
         { "binding": "DB", "database_name": "runia-os-preview", "database_id": "3b1e1ee5-0481-42bf-ad2e-a99c4edba62b", "migrations_dir": "migrations" }
       ],
       "vars": { "APP_ENV": "preview", "APP_URL": "https://runia-os-preview.runia-os.workers.dev", "WEEKLY_EMAIL": "off" },
-      "triggers": { "crons": ["*/30 * * * *", "0 7-11 * * MON"] },
+      "triggers": { "crons": ["*/15 * * * *", "0 7-11 * * MON"] },
       // Branch previews (`wrangler preview`, every branch except develop) share the preview D1. Cloudflare runs no
       // cron for them, and secrets are not copied: ENC_KEY is not set there, so saving or syncing API keys only
       // works on develop/preview.

@@ -1,6 +1,6 @@
 ---
-// "À traiter": Lemlist leads marked interested. A setter confirms a real booking (date, time,
-// time zone) or removes the lead. The client always comes from the lead, never from the form.
+// "À traiter": Lemlist leads marked interested and Flunter calls with a success outcome. A setter confirms
+// a real booking (date, time, time zone) or removes the lead. The client always comes from the lead, never from the form.
 import { env } from "cloudflare:workers";
 import { confirmMeeting, dismissProspect, listToTriage, MeetingError, prospectName } from "../lib/meetings.ts";
 import { field, frDate } from "../lib/http.ts";
@@ -47,11 +47,11 @@ const tomorrow = addDays(localDate(new Date()), 1);
       <table>
         <thead>
           <tr>
-            <th>Intéressé le</th>
+            <th>Signalé le</th>
             <th>Client</th>
             <th>Contact</th>
             <th>Téléphone</th>
-            <th>Campagne</th>
+            <th>Origine</th>
             <th style="min-width:280px">Action</th>
           </tr>
         </thead>
@@ -68,7 +68,10 @@ const tomorrow = addDays(localDate(new Date()), 1);
                 {l.email && <div class="muted" style="font-size:12.5px">{l.email}</div>}
               </td>
               <td style="white-space:nowrap">{l.phone ? <a href={`tel:${l.phone.replace(/\s/g, "")}`}>{l.phone}</a> : "—"}</td>
-              <td>{l.campaign ?? "—"}</td>
+              <td>
+                {l.origin === "flunter" ? `Appel : ${l.outcome ?? "succès"}` : "E-mail : intéressé"}
+                {l.campaign && <div class="muted" style="font-size:12.5px">{l.campaign}</div>}
+              </td>
               <td>
                 <details>
                   <summary class="btn small">Rendez-vous pris</summary>
@@ -113,7 +116,7 @@ const tomorrow = addDays(localDate(new Date()), 1);
       </table>
     </div>
   ) : (
-    <div class="card muted">Rien à traiter : aucun lead intéressé en attente.</div>
+    <div class="card muted">Rien à traiter : aucun lead intéressé ni appel réussi en attente.</div>
   )
 }
-<p class="muted" style="font-size:13px">Confirme ici uniquement un rendez-vous réellement pris dans l'agenda du client. Un lead « intéressé » n'est pas un rendez-vous.</p>
+<p class="muted" style="font-size:13px">Confirme ici uniquement un rendez-vous réellement pris dans l'agenda du client. Un lead « intéressé » ou un appel réussi n'est pas encore un rendez-vous : Flunter ne donne pas la date, c'est toi qui l'indiques.</p>

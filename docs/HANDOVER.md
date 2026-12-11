@@ -21,9 +21,10 @@ Checklist for the first production release and for handing the tool to Runia. Ti
 - [ ] If Runia wants the weekly email: set `WEEKLY_EMAIL` to `"on"` in `wrangler.jsonc`.
 
 ## 3. Flunter
-- [ ] Phase 0 with Guillaume's key (read-only): call, contact, user and meeting shapes; how the client is identified.
-- [ ] Map each setter to their Flunter user (`setters.flunter_user_id`).
-- [ ] Build the sync (fills `calls`, `meetings`, `follow_ups`; unknown client → « À attribuer »).
+- [x] Phase 0 with Guillaume's key (read-only): call, contact, user and task shapes. No meetings endpoint, no meeting date.
+- [ ] Map each setter to their Flunter user (automatic when the email is the same; otherwise admin › Flunter).
+- [x] Build the sync (fills `calls`, `follow_ups`; unknown client → « À attribuer »; meetings confirmed in « À traiter »).
+- [ ] Runia: Flunter contacts need the prospect's email for automatic attribution; confirm the fallback for meeting dates (setter in « À traiter »).
 
 ## 4. Production release
 - [ ] `npm run db:migrate:production` (migrations 0001 to the latest), **before** merging.

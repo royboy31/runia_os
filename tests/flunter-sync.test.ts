@@ -1,0 +1,232 @@
+// Flunter sync against a fake Flunter (fictitious data only).
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createTestDb } from "./d1-shim.ts";
+import type { Db } from "../src/lib/db.ts";
+import { createClient, inviteUser } from "../src/lib/admin.ts";
+import { setFlunterKey, setSetterFlunterId } from "../src/lib/flunter.ts";
+import { normalizeCall, syncFlunter } from "../src/lib/flunter-sync.ts";
+import { attributeCall, confirmMeeting, listToTriage, listUnattributedCalls } from "../src/lib/meetings.ts";
+import { listFollowUps } from "../src/lib/meetings.ts";
+
+const ENC = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
+const NOW = new Date("2026-12-12T10:00:00Z");
+
+type Call = Record<string, unknown>;
+const call = (uuid: string, email: string | null, extra: Call = {}): Call => ({
+  uuid,
+  callStatus: 7,
+  callOutcome: 33,
+  callDuration: 95,
+  createdAt: "2026-12-10T09:00:00+00:00",
+  transcriptResume: null,
+  recordingUrl: null,
+  contact: { uuid: `c-${uuid}`, email, name: `Contact ${uuid}` },
+  campaign: { uuid: "camp", name: "Campagne test" },
+  user: { uuid: "fl-user-1", email: "setter@runia.test", name: "Setter" },
+  ...extra,
+});
+
+function fakeFlunter(state: { calls: Call[]; tasks: Call[]; fail?: boolean }) {
+  const seen: { method: string; url: URL }[] = [];
+  const fn = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    seen.push({ method: init?.method ?? "GET", url });
+    if (state.fail) return new Response("{}", { status: 500 });
+    const page = Number(url.searchParams.get("page") ?? 1);
+    const limit = Number(url.searchParams.get("limit") ?? 100);
+    const paged = (all: Call[]) => {
+      const results = all.slice((page - 1) * limit, page * limit);
+      return Response.json({ data: { results, totalItems: all.length, limitPerPage: limit, totalPages: Math.max(1, Math.ceil(all.length / limit)), currentPage: page } });
+    };
+    switch (url.pathname) {
+      case "/v1/me":
+        return Response.json({ data: { name: "Admin" } });
+      case "/v1/organization":
+        return Response.json({ data: { name: "Runia Test" } });
+      case "/v1/organization/preferences":
+        return Response.json({
+          data: {
+            outcomes: {
+              "1": { label: "outcome.meeting", value: 1, enabled: true, custom: false },
+              "17": { label: "RDV pris", value: 17, enabled: true, custom: true },
+              "26": { label: "Envoyer un mail", value: 26, enabled: true, custom: true },
+              "33": { label: "outcome.not_interested", value: 33, enabled: true, custom: false },
+              "40": { label: "Messagerie", value: 40, enabled: true, custom: true },
+            },
+          },
+        });
+      case "/v1/users":
+        return Response.json({ data: [{ uuid: "fl-user-1", email: "Setter@Runia.test", name: "Setter" }] });
+      case "/v1/calls": {
+        const from = url.searchParams.get("search[dateRange][from]")!;
+        return paged(state.calls.filter((c) => String(c.createdAt).slice(0, 10) >= from));
+      }
+      case "/v1/tasks":
+        return paged(state.tasks.filter((t) => url.searchParams.getAll("search[status][]").includes(String(t.status))));
+    }
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+  return { fn, seen };
+}
+
+async function setup() {
+  const db = createTestDb();
+  const a = await createClient(db, { name: "Client A" });
+  const b = await createClient(db, { name: "Client B" });
+  const addProspect = (client: string, email: string) =>
+    db.prepare("INSERT INTO prospects (id, client_id, source, first_name, email) VALUES (?, ?, 'lemlist', 'Test', ?)").bind(crypto.randomUUID(), client, email).run();
+  await addProspect(a, "anne@exemple.test");
+  await addProspect(b, "bob@exemple.test");
+  await addProspect(a, "both@exemple.test");
+  await addProspect(b, "both@exemple.test");
+  const { userId: setter } = await inviteUser(db, { email: "setter@runia.test", name: "Setter", role: "setter" });
+  await setFlunterKey(db, ENC, "flunter-test-key-1234", fakeFlunter({ calls: [], tasks: [] }).fn);
+  return { db, a, b, setter, addProspect };
+}
+
+const rows = (db: Db, sql: string, ...args: unknown[]) => db.prepare(sql).bind(...args).all<Record<string, unknown>>().then((r) => r.results.map((x) => ({ ...x })));
+
+test("a call is attributed only when its email belongs to exactly one client", async () => {
+  const { db, a, b, setter } = await setup();
+  const f = fakeFlunter({
+    calls: [
+      call("k1", "Anne@Exemple.test", { callOutcome: 17, transcriptResume: "Veut un nouveau site." }),
+      call("k2", "bob@exemple.test", { callOutcome: 26 }),
+      call("k3", "both@exemple.test"),
+      call("k4", null),
+      call("k5", "inconnu@exemple.test", { callStatus: 4, callOutcome: null, callDuration: 0 }),
+      call("k6", "anne@exemple.test", { callStatus: 2 }), // still ringing: not kept
+    ],
+    tasks: [
+      { uuid: "t1", status: 1, scheduledAt: "2027-02-10T09:00:00+00:00", title: "Rappeler en février", processed: false, contact: { email: "anne@exemple.test" } },
+      { uuid: "t2", status: 2, scheduledAt: null, title: "Rappeler", processed: false, contact: { email: "both@exemple.test" } },
+    ],
+  });
+  const r = (await syncFlunter(db, ENC, { fetchFn: f.fn, now: NOW }))!;
+  assert.ok(f.seen.every((s) => s.method === "GET" && s.url.origin === "https://api.flunter.com"), "read only");
+  assert.equal(r.error, undefined);
+  assert.equal(r.calls, 5);
+  assert.equal(r.attributed, 2);
+  assert.equal(r.unattributed, 3);
+
+  const byId = Object.fromEntries((await rows(db, "SELECT * FROM calls WHERE source = 'flunter'")).map((c) => [c.external_id, c]));
+  assert.equal(byId.k1.client_id, a);
+  assert.equal(byId.k2.client_id, b);
+  assert.equal(byId.k3.client_id, null, "email in two clients: never guessed");
+  assert.equal(byId.k4.client_id, null);
+  assert.equal(byId.k5.client_id, null);
+  assert.equal(byId.k1.setter_user_id, setter, "setter linked by the same email");
+  assert.equal(byId.k1.outcome, "RDV pris");
+  assert.equal(byId.k1.outcome_group, "success");
+  assert.equal(byId.k1.summary, "Veut un nouveau site.");
+  assert.equal(byId.k3.outcome, "Refus", "built-in outcome keys get the group name");
+  assert.equal(byId.k1.answered, 1);
+  assert.equal(byId.k5.answered, 0);
+
+  // Callbacks: only the one matched to a single client.
+  const cbA = await listFollowUps(db, a, "callback");
+  assert.deepEqual(cbA.map((x) => [x.due_date, x.reason]), [["2027-02-10", "Rappeler en février"]]);
+  assert.equal((await listFollowUps(db, b, "callback")).length, 0);
+  // Email request from the "mail" outcome, for client B.
+  assert.equal((await listFollowUps(db, b, "email_request")).length, 1);
+  assert.equal((await listFollowUps(db, a, "email_request")).length, 0);
+  // The success call puts Anne in À traiter.
+  const triage = await listToTriage(db);
+  assert.deepEqual(triage.map((t) => [t.email, t.origin, t.outcome]), [["anne@exemple.test", "flunter", "RDV pris"]]);
+  // The cursor is today: the next run re-reads from yesterday only.
+  const cursor = (await db.prepare("SELECT cursor FROM flunter_account").first<{ cursor: string }>())!.cursor;
+  assert.equal(cursor, "2026-12-12");
+  assert.ok(f.seen.some((s) => s.url.searchParams.get("search[dateRange][from]") === "2026-09-13"), "first sync goes 90 days back");
+});
+
+test("re-running stores each call once and never undoes an admin's attribution", async () => {
+  const { db, a, b } = await setup();
+  const state = { calls: [call("k1", "anne@exemple.test", { createdAt: "2026-12-12T08:00:00Z" }), call("k3", "both@exemple.test", { createdAt: "2026-12-12T08:00:00Z" })], tasks: [] };
+  await syncFlunter(db, ENC, { fetchFn: fakeFlunter(state).fn, now: NOW });
+  const k3 = (await listUnattributedCalls(db)).find((c) => c.contact_email === "both@exemple.test")!;
+  await attributeCall(db, k3.id, b);
+  // Same calls again, the outcome changed in Flunter.
+  state.calls[0].callOutcome = 17;
+  const f = fakeFlunter(state);
+  await syncFlunter(db, ENC, { fetchFn: f.fn, now: NOW });
+  assert.ok(f.seen.some((s) => s.url.searchParams.get("search[dateRange][from]") === "2026-12-11"));
+  const all = await rows(db, "SELECT external_id, client_id, outcome FROM calls WHERE source = 'flunter' ORDER BY external_id");
+  assert.deepEqual(all, [
+    { external_id: "k1", client_id: a, outcome: "RDV pris" },
+    { external_id: "k3", client_id: b, outcome: "Refus" },
+  ]);
+});
+
+test("a waiting call is attributed once the Lemlist prospect arrives; setters linked later get their calls", async () => {
+  const { db, a, addProspect } = await setup();
+  await db.prepare("UPDATE users SET email = 'autre@runia.test'").run(); // no automatic link by email
+  const state = { calls: [call("k1", "late@exemple.test")], tasks: [] };
+  await syncFlunter(db, ENC, { fetchFn: fakeFlunter(state).fn, now: NOW });
+  assert.equal((await listUnattributedCalls(db)).length, 1);
+  await addProspect(a, "late@exemple.test");
+  await syncFlunter(db, ENC, { fetchFn: fakeFlunter({ calls: [], tasks: [] }).fn, now: NOW });
+  const c = (await db.prepare("SELECT client_id, prospect_id, setter_user_id FROM calls").first<Record<string, unknown>>())!;
+  assert.equal(c.client_id, a);
+  assert.ok(c.prospect_id);
+  assert.equal(c.setter_user_id, null);
+  const setterId = (await db.prepare("SELECT user_id FROM setters").first<{ user_id: string }>())!.user_id;
+  await setSetterFlunterId(db, setterId, "fl-user-1");
+  assert.equal((await db.prepare("SELECT setter_user_id FROM calls").first<{ setter_user_id: string }>())!.setter_user_id, setterId);
+});
+
+test("attributing by hand makes a prospect and takes the same contact's other calls along", async () => {
+  const { db, b } = await setup();
+  await syncFlunter(db, ENC, {
+    fetchFn: fakeFlunter({ calls: [call("k1", "new@exemple.test"), call("k2", "new@exemple.test", { createdAt: "2026-12-11T09:00:00Z" })], tasks: [] }).fn,
+    now: NOW,
+  });
+  const [first] = await listUnattributedCalls(db);
+  await attributeCall(db, first.id, b);
+  assert.equal((await listUnattributedCalls(db)).length, 0);
+  const p = await rows(db, "SELECT client_id, source, email FROM prospects WHERE email = 'new@exemple.test'");
+  assert.deepEqual(p, [{ client_id: b, source: "flunter", email: "new@exemple.test" }]);
+  assert.equal((await rows(db, "SELECT DISTINCT prospect_id FROM calls")).length, 1);
+});
+
+test("confirming a meeting takes the booking call's date and summary", async () => {
+  const { db, a, setter } = await setup();
+  const at = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  await syncFlunter(db, ENC, {
+    fetchFn: fakeFlunter({ calls: [call("k1", "anne@exemple.test", { callOutcome: 17, createdAt: at, transcriptResume: "Intéressée par le SEO." })], tasks: [] }).fn,
+  });
+  const [lead] = await listToTriage(db);
+  await confirmMeeting(db, setter, { prospectId: lead.prospect_id, date: "2027-01-05", time: "10:00", timezone: "Europe/Brussels" });
+  const m = (await db.prepare("SELECT client_id, call_at, call_summary FROM meetings").first<Record<string, unknown>>())!;
+  assert.deepEqual({ ...m }, { client_id: a, call_at: at, call_summary: "Intéressée par le SEO." });
+  assert.equal((await listToTriage(db)).length, 0);
+});
+
+test("a big backlog is read over several runs within the request budget", async () => {
+  const { db } = await setup();
+  const calls = Array.from({ length: 2500 }, (_, i) => call(`k${i}`, null, { createdAt: new Date(Date.UTC(2026, 9, 1) + i * 3_000_000).toISOString() }));
+  const r1 = (await syncFlunter(db, ENC, { fetchFn: fakeFlunter({ calls, tasks: [] }).fn, maxRequests: 3, now: NOW }))!;
+  assert.equal(r1.done, false);
+  assert.ok(r1.requests <= 3);
+  for (let i = 0; i < 5 && !(await syncFlunter(db, ENC, { fetchFn: fakeFlunter({ calls, tasks: [] }).fn, maxRequests: 4, now: NOW }))!.done; i++);
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM calls").first<{ n: number }>())!.n, 2500);
+});
+
+test("Flunter errors are recorded, not thrown", async () => {
+  const { db } = await setup();
+  const r = (await syncFlunter(db, ENC, { fetchFn: fakeFlunter({ calls: [], tasks: [], fail: true }).fn, now: NOW }))!;
+  assert.match(r.error ?? "", /HTTP 500/);
+  const acc = (await db.prepare("SELECT last_error, last_ok_at, cursor FROM flunter_account").first<Record<string, unknown>>())!;
+  assert.match(String(acc.last_error), /HTTP 500/);
+  assert.equal(acc.last_ok_at, null);
+  assert.equal(acc.cursor, null);
+});
+
+test("normalizeCall keeps no transcript and drops calls in progress", () => {
+  const labels = new Map([[17, "RDV pris"]]);
+  const c = normalizeCall(call("k1", "x@exemple.test", { transcript: "texte complet", callOutcome: 17 }), labels)!;
+  assert.ok(!JSON.stringify(c).includes("texte complet"));
+  assert.equal(normalizeCall(call("k2", null, { callStatus: 1 }), labels), null);
+  assert.equal(normalizeCall(call("k3", null, { callStatus: 7, callOutcome: 40 }), labels)!.answered, 0, "voicemail is not answered");
+});

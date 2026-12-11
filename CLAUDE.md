@@ -55,7 +55,7 @@ merging `develop` into `main`.
 - `src/lib/admin.ts`: clients, users, invitations, Lemlist key, mission timeline (admin pages only).
 - `src/lib/client-scope.ts`: everything client pages may read or change.
 - `src/lib/lemlist.ts` (read-only API calls) and `src/lib/lemlist-sync.ts` (copies campaigns, leads and
-  email activity into D1; cron every 30 min from `src/worker.ts`, or the admin's "Synchroniser" button).
+  email activity into D1; cron at :00 and :30 from `src/worker.ts`, or the admin's "Synchroniser" button).
 - `src/lib/prospects.ts` (prospects list with per-lead numbers, filters, search, pagination).
 - `src/lib/reporting.ts` (tiles, month by month, calls per day), `src/lib/meetings.ts` (meetings,
   client feedback, prospect history, À recontacter / Demandes de mail, À traiter, À attribuer),
@@ -65,11 +65,17 @@ merging `develop` into `main`.
 - `src/lib/mail.ts` (Brevo emails: invitation, reset; off until `BREVO_API_KEY` + `MAIL_FROM` exist) and
   `src/lib/weekly.ts` (Monday client email, also needs `WEEKLY_EMAIL = on`; preview at `/admin/clients/<id>/email-hebdo`).
 - `src/lib/flunter.ts` (read-only Flunter API: key check, encrypted key, one-time import of the `FLUNTER_IMPORT_KEY` secret,
-  setter ↔ Flunter user, Phase 0 explorer on `/admin/flunter` that shows counts, labels and field structure only; sync after Phase 0).
+  setter ↔ Flunter user, Phase 0 explorer on `/admin/flunter` that shows counts, labels and field structure only).
   API docs: https://api.flunter.com/v1/doc (OpenAPI: /v1/doc.json). No webhooks and **no meetings endpoint**: booked meetings
   go to the CRM, so a meeting must come from a call outcome ("success" group) or a setter's confirmation.
+- `src/lib/flunter-sync.ts`: copies calls (date cursor, re-reads the previous day) and open tasks (→ À recontacter) into D1;
+  cron at :15 and :45, or "Synchroniser maintenant" on `/admin/flunter`. A call belongs to a client only when its contact's
+  email is a prospect email of exactly one active client; otherwise "À attribuer" (retried every run). Setters are linked to
+  Flunter users by the same email, or by hand. Outcome label with "mail" → Demandes de mail; "success" group → À traiter,
+  where the setter adds the meeting date (`confirmMeeting` copies the booking call's date and summary).
   `src/lib/privacy.ts` (delete a client or a prospect forever), `src/lib/health.ts` (`/admin/sante`).
-- `src/worker.ts`: Worker entry (Astro's `fetch` + the cron `scheduled` handler: Lemlist every 30 min, weekly email Monday mornings, retried hourly 07:00–11:00 UTC).
+- `src/worker.ts`: Worker entry (Astro's `fetch` + the cron `scheduled` handler: the 15-minute cron alternates Lemlist (:00, :30) and
+  Flunter (:15, :45) so each run stays under the Workers Free per-run limits; weekly email Monday mornings, retried hourly 07:00–11:00 UTC).
 - `src/lib/*` is plain TypeScript with `.ts` import extensions and no Astro imports, so tests run in
   Node directly. Do not use TypeScript-only runtime syntax there (enums, constructor parameter properties).
 - `src/pages/`: French URLs. `src/styles/global.css`: all styles; brand colours are CSS variables at the top.
@@ -79,8 +85,8 @@ Built: Lemlist sync, all client screens (dashboard, prospects with per-lead numb
 prospect history, À recontacter / Demandes de mail with CSV, résultats), setter screens (mes chiffres,
 classement, À traiter, rendez-vous de demain), admin (clients overview, prospects, rendez-vous + billable count,
 classement + goals, À attribuer).
-Not built yet: Flunter sync (after Phase 0: it will fill `calls`, `meetings` and `follow_ups`; until then
-only demo data exists there). Brevo emails are built but off until the key and sender domain exist
+Flunter sync built (calls, callbacks, email requests; meetings via À traiter). Open with Runia: how calls map to clients
+beyond the email match (campaign or workspace per client?) and where setters record the meeting date. Brevo emails are built but off until the key and sender domain exist
 (links are shown to the admin meanwhile). Everyone can change their password at `/compte`.
 Login attempts are limited (5 per email, 20 per IP, 15 min; `login_failures`). Leaderboard points (`POINTS_PER_MEETING`) are a placeholder until Runia decides.
 Workers Free limits each run to 50 subrequests: `MAX_PAGES_PER_RUN` in `lemlist-sync.ts` can go up on

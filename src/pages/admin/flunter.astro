@@ -5,6 +5,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
 import { field, frDate } from "../../lib/http.ts";
 import { exploreFlunter, FlunterError, getFlunterAccount, getFlunterKey, importFlunterKey, setFlunterKey, setSetterFlunterId, type FlunterOverview } from "../../lib/flunter.ts";
 import { frDateTime } from "../../lib/time.ts";
+import { syncFlunter } from "../../lib/flunter-sync.ts";
 
 let ok = "";
 let error = "";
@@ -27,6 +28,11 @@ if (Astro.request.method === "POST") {
       const key = await getFlunterKey(env.DB, env.ENC_KEY);
       if (!key) throw new FlunterError("Pas encore de clé Flunter.", 0);
       overview = await exploreFlunter(key);
+    } else if (field(form, "action") === "sync") {
+      const r = await syncFlunter(env.DB, env.ENC_KEY);
+      if (!r) throw new FlunterError("Pas encore de clé Flunter.", 0);
+      if (r.error) throw new FlunterError(r.error, 0);
+      ok = `Lecture faite : ${r.calls} appel(s) lu(s), ${r.callbacks} rappel(s) mis à jour.${r.done ? "" : " Il reste des appels plus anciens : ils seront lus aux prochains passages."}`;
     } else if (field(form, "action") === "setter") {
       await setSetterFlunterId(env.DB, field(form, "user"), field(form, "flunter_id"));
       ok = "Lien enregistré.";
@@ -37,6 +43,14 @@ if (Astro.request.method === "POST") {
   }
 }
 const account = await getFlunterAccount(env.DB);
+const stats = await env.DB
+  .prepare(
+    `SELECT count(*) AS calls, count(client_id) AS attributed, count(*) - count(client_id) AS unattributed,
+            count(CASE WHEN setter_user_id IS NULL THEN 1 END) AS no_setter, max(called_at) AS last_call
+       FROM calls WHERE source = 'flunter'`,
+  )
+  .first<{ calls: number; attributed: number; unattributed: number; no_setter: number; last_call: string | null }>();
+const callbacks = (await env.DB.prepare("SELECT count(*) AS n FROM follow_ups WHERE source = 'flunter' AND kind = 'callback'").first<{ n: number }>())?.n ?? 0;
 const { results: setters } = await env.DB
   .prepare(
     `SELECT u.id, u.name, u.email, u.active, s.flunter_user_id FROM users u JOIN setters s ON s.user_id = u.id
@@ -49,8 +63,9 @@ const { results: setters } = await env.DB
   <p class="sub" style="margin-bottom:8px"><a href="/admin/sante">← Santé</a></p>
   <h1>Flunter</h1>
   <p class="sub">
-    L'outil d'appel des commerciaux. Runia OS le lit seulement (jamais d'écriture). La lecture des appels et des rendez-vous sera branchée après l'analyse de l'API
-    (phase 0).
+    L'outil d'appel des commerciaux. Runia OS le lit seulement (jamais d'écriture), toutes les 30 minutes : les appels, et les rappels encore ouverts
+    (« À recontacter »). Un appel est rattaché à un client quand l'e-mail du contact est celui d'un prospect Lemlist d'un seul client ; sinon il attend dans
+    « À attribuer ». Un appel réussi met le prospect dans « À traiter », où le commercial indique la date du rendez-vous (Flunter ne la donne pas).
   </p>
   {ok && <div class="flash ok">{ok}</div>}
   {error && <div class="flash error">{error}</div>}
@@ -68,7 +83,22 @@ const { results: setters } = await env.DB
             <dt>Ajoutée le</dt>
             <dd>{frDate(account.connected_at)}</dd>
             <dt>Dernière lecture</dt>
-            <dd>{account.last_ok_at ? frDateTime(account.last_ok_at) : "Pas encore (synchronisation pas encore construite)"}</dd>
+            <dd>{account.last_ok_at ? frDateTime(account.last_ok_at) : "Pas encore"}</dd>
+            {account.last_error && (
+              <>
+                <dt>Dernière erreur</dt>
+                <dd style="color:var(--danger)">{account.last_error}</dd>
+              </>
+            )}
+            <dt>Appels lus</dt>
+            <dd>
+              {stats?.calls ?? 0} · rattachés {stats?.attributed ?? 0} · <a href="/admin/a-attribuer">à attribuer {stats?.unattributed ?? 0}</a>
+              {(stats?.no_setter ?? 0) > 0 && <div class="muted" style="font-size:12.5px">{stats?.no_setter} sans commercial relié (voir plus bas)</div>}
+            </dd>
+            <dt>Dernier appel</dt>
+            <dd>{stats?.last_call ? frDateTime(stats.last_call) : "—"}</dd>
+            <dt>Rappels</dt>
+            <dd>{callbacks}</dd>
           </dl>
         ) : (
           <p class="muted" style="margin:10px 0 0">Pas encore de clé Flunter.</p>
@@ -87,6 +117,18 @@ const { results: setters } = await env.DB
     </div>
   </div>
 
+  {
+    account && (
+      <div class="card" style="margin-top:16px">
+        <strong>Lire Flunter maintenant</strong>
+        <p class="muted" style="font-size:13px;margin:6px 0 10px">Sans attendre le prochain passage automatique. La première lecture remonte à 90 jours.</p>
+        <form method="post">
+          <input type="hidden" name="action" value="sync" />
+          <button class="btn" type="submit">Synchroniser maintenant</button>
+        </form>
+      </div>
+    )
+  }
   {
     account && (
       <div class="card" style="margin-top:16px">
@@ -162,7 +204,10 @@ const { results: setters } = await env.DB
   }
 
   <h2>Commerciaux ↔ utilisateurs Flunter</h2>
-  <p class="sub" style="margin-top:-6px">Pour compter les appels de chacun. L'identifiant se trouve dans Flunter (la liste sera proposée ici une fois l'API analysée).</p>
+  <p class="sub" style="margin-top:-6px">
+    Pour compter les appels de chacun. Un commercial qui a la même adresse e-mail dans Flunter est relié tout seul à la prochaine lecture ; sinon colle son
+    identifiant Flunter (bouton « Lire le compte Flunter » ci-dessus, tableau Utilisateurs).
+  </p>
   {
     setters.length ? (
       <div class="table-wrap">

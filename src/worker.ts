@@ -1,12 +1,18 @@
 // Worker entry point: Astro serves every page (fetch), and the cron triggers in wrangler.jsonc run
-// the Lemlist sync (every 30 minutes) and the weekly client email (Monday mornings, retried hourly; sent once per client and week). Flunter joins here after Phase 0.
+// the syncs and the weekly client email (Monday mornings, retried hourly; sent once per client and week).
+// The 15-minute cron takes turns: Lemlist at :00 and :30, Flunter at :15 and :45, so each run stays
+// within the Workers Free limits per invocation (subrequests and D1 queries).
 
 import { handle } from "@astrojs/cloudflare/handler";
 import { syncAllLemlist } from "./lib/lemlist-sync.ts";
+import { syncFlunter } from "./lib/flunter-sync.ts";
 import { mailConfig } from "./lib/mail.ts";
 import { sendWeeklyEmails } from "./lib/weekly.ts";
 
 const WEEKLY_CRON = "0 7-11 * * MON";
+
+/** Which sync a run of the 15-minute cron does. */
+const syncFor = (scheduledTime: number): "lemlist" | "flunter" => (new Date(scheduledTime).getUTCMinutes() % 30 >= 15 ? "flunter" : "lemlist");
 
 export default {
   fetch: handle,
@@ -18,6 +24,15 @@ export default {
         sendWeeklyEmails(env.DB, cfg, env.APP_URL).then(
           (r) => console.log("weekly email", JSON.stringify(r)),
           (e) => console.error("weekly email failed", e instanceof Error ? e.message : e),
+        ),
+      );
+      return;
+    }
+    if (syncFor(controller.scheduledTime) === "flunter") {
+      ctx.waitUntil(
+        syncFlunter(env.DB, env.ENC_KEY).then(
+          (r) => console.log("flunter sync", JSON.stringify(r)),
+          (e) => console.error("flunter sync failed", e instanceof Error ? e.message : e),
         ),
       );
       return;

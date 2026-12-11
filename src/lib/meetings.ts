@@ -236,17 +236,41 @@ export interface TriageRow {
   job_title: string | null;
   interested_at: string;
   campaign: string | null;
+  /** Where the lead comes from: a Lemlist "intéressé" or a Flunter call with a success outcome. */
+  origin: "lemlist" | "flunter";
+  outcome: string | null;
 }
 
 /**
- * Leads whose latest Lemlist verdict is "intéressé", not dismissed and without a meeting yet.
- * An interested lead is not a meeting: it leaves this list only when a setter confirms a real booking.
+ * Leads to confirm, without a meeting yet and not dismissed: the latest Lemlist verdict is "intéressé",
+ * or a Flunter call ended with a "success" outcome (Flunter gives no meeting date, so the setter adds it).
+ * Neither is a meeting: a lead leaves this list only when a setter confirms a real booking.
  */
 export async function listToTriage(db: Db): Promise<TriageRow[]> {
+  const { results: fromCalls } = await db
+    .prepare(
+      `SELECT p.id AS prospect_id, p.client_id, c.name AS client_name, p.first_name, p.last_name, p.company, p.email, p.phone, p.job_title,
+              k.called_at AS interested_at, k.campaign_label AS campaign, 'flunter' AS origin, k.outcome
+         FROM calls k
+         JOIN prospects p ON p.id = k.prospect_id AND p.client_id = k.client_id
+         JOIN clients c ON c.id = p.client_id AND c.status = 'active'
+        WHERE k.source = 'flunter' AND k.outcome_group = 'success' AND p.dismissed_at IS NULL
+          AND k.called_at = (SELECT max(x.called_at) FROM calls x WHERE x.prospect_id = p.id AND x.source = 'flunter' AND x.outcome_group = 'success')
+          AND NOT EXISTS (SELECT 1 FROM meetings m WHERE m.prospect_id = p.id AND m.status <> 'cancelled')
+        GROUP BY p.id
+        ORDER BY k.called_at DESC LIMIT 300`,
+    )
+    .all<TriageRow>();
+  const fromEmail = await listInterested(db);
+  const seen = new Set(fromCalls.map((r) => r.prospect_id));
+  return [...fromCalls, ...fromEmail.filter((r) => !seen.has(r.prospect_id))].sort((a, b) => (a.interested_at < b.interested_at ? 1 : -1));
+}
+
+async function listInterested(db: Db): Promise<TriageRow[]> {
   const { results } = await db
     .prepare(
       `SELECT p.id AS prospect_id, p.client_id, c.name AS client_name, p.first_name, p.last_name, p.company, p.email, p.phone, p.job_title,
-              e.occurred_at AS interested_at, lc.name AS campaign
+              e.occurred_at AS interested_at, lc.name AS campaign, 'lemlist' AS origin, NULL AS outcome
          FROM email_events e
          JOIN prospects p ON p.id = e.prospect_id
          JOIN clients c ON c.id = p.client_id AND c.status = 'active'
@@ -280,13 +304,22 @@ export async function confirmMeeting(
     .bind(input.prospectId)
     .first<{ id: string; client_id: string }>();
   if (!p) throw new MeetingError("Prospect introuvable.");
+  // The Flunter call that most likely booked it (last 14 days, success outcome first): its date, summary, recording.
+  const call = await db
+    .prepare(
+      `SELECT called_at, summary, recording_url FROM calls
+        WHERE prospect_id = ? AND client_id = ? AND source = 'flunter' AND called_at >= ?
+        ORDER BY coalesce(outcome_group = 'success', 0) DESC, answered DESC, called_at DESC LIMIT 1`,
+    )
+    .bind(p.id, p.client_id, new Date(Date.now() - 14 * 86_400_000).toISOString())
+    .first<{ called_at: string; summary: string | null; recording_url: string | null }>();
   const id = crypto.randomUUID();
   const res = await db
     .prepare(
-      `INSERT OR IGNORE INTO meetings (id, client_id, prospect_id, setter_user_id, source, call_at, meeting_at, timezone)
-       VALUES (?, ?, ?, ?, 'manual', ?, ?, ?)`,
+      `INSERT OR IGNORE INTO meetings (id, client_id, prospect_id, setter_user_id, source, call_at, meeting_at, timezone, call_summary, recording_url)
+       VALUES (?, ?, ?, ?, 'manual', ?, ?, ?, ?, ?)`,
     )
-    .bind(id, p.client_id, p.id, setterUserId, nowIso(), meetingAt, input.timezone)
+    .bind(id, p.client_id, p.id, setterUserId, call?.called_at ?? nowIso(), meetingAt, input.timezone, call?.summary ?? null, call?.recording_url ?? null)
     .run();
   if (!res.meta.changes) throw new MeetingError("Ce rendez-vous est déjà enregistré.");
   return id;
@@ -328,7 +361,7 @@ export async function updateMeetingSchedule(
 export async function listUnattributedCalls(db: Db) {
   const { results } = await db
     .prepare(
-      `SELECT k.id, k.called_at, k.campaign_label, k.contact_label, k.answered, k.duration_s, k.outcome, u.name AS setter_name
+      `SELECT k.id, k.called_at, k.campaign_label, k.contact_label, k.contact_email, k.answered, k.duration_s, k.outcome, u.name AS setter_name
          FROM calls k LEFT JOIN users u ON u.id = k.setter_user_id
         WHERE k.client_id IS NULL ORDER BY k.called_at DESC LIMIT 500`,
     )
@@ -337,6 +370,7 @@ export async function listUnattributedCalls(db: Db) {
       called_at: string;
       campaign_label: string | null;
       contact_label: string | null;
+      contact_email: string | null;
       answered: number;
       duration_s: number;
       outcome: string | null;
@@ -348,6 +382,36 @@ export async function listUnattributedCalls(db: Db) {
 export async function attributeCall(db: Db, callId: string, clientId: string): Promise<void> {
   const c = await db.prepare("SELECT 1 FROM clients WHERE id = ? AND status = 'active'").bind(clientId).first();
   if (!c) throw new MeetingError("Client introuvable.");
-  const res = await db.prepare("UPDATE calls SET client_id = ? WHERE id = ? AND client_id IS NULL").bind(clientId, callId).run();
+  const call = await db
+    .prepare("SELECT contact_email, contact_label FROM calls WHERE id = ? AND client_id IS NULL")
+    .bind(callId)
+    .first<{ contact_email: string | null; contact_label: string | null }>();
+  if (!call) throw new MeetingError("Cet appel est déjà attribué.");
+  // The call joins the client's prospect with the same email, or a new prospect (source flunter) is made for it,
+  // so it shows in that prospect's history and counts in the per-lead numbers.
+  let prospectId: string | null = null;
+  if (call.contact_email || call.contact_label) {
+    prospectId = call.contact_email
+      ? ((await db.prepare("SELECT min(id) AS id FROM prospects WHERE client_id = ? AND lower(email) = ?").bind(clientId, call.contact_email).first<{ id: string | null }>())?.id ?? null)
+      : null;
+    if (!prospectId) {
+      prospectId = crypto.randomUUID();
+      await db
+        .prepare("INSERT INTO prospects (id, client_id, source, first_name, email) VALUES (?, ?, 'flunter', ?, ?)")
+        .bind(prospectId, clientId, call.contact_label, call.contact_email)
+        .run();
+    }
+  }
+  const res = await db
+    .prepare("UPDATE calls SET client_id = ?, prospect_id = coalesce(prospect_id, ?) WHERE id = ? AND client_id IS NULL")
+    .bind(clientId, prospectId, callId)
+    .run();
   if (!res.meta.changes) throw new MeetingError("Cet appel est déjà attribué.");
+  // The same person's other waiting calls go with it (later ones match the prospect's email automatically).
+  if (call.contact_email) {
+    await db
+      .prepare("UPDATE calls SET client_id = ?, prospect_id = coalesce(prospect_id, ?) WHERE client_id IS NULL AND contact_email = ?")
+      .bind(clientId, prospectId, call.contact_email)
+      .run();
+  }
 }
