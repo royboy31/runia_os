@@ -111,6 +111,16 @@ export interface FlunterOverview {
 }
 
 const CALL_STATUS: Record<number, string> = { 0: "Créé", 1: "Lancé", 2: "Sonne", 3: "Connecté", 4: "Pas de réponse", 5: "Occupé", 6: "Annulé", 7: "Terminé", 8: "Échec" };
+/** Outcome group from its value (ranges from the Flunter API spec). */
+export function outcomeGroup(v: number): string {
+  const inR = (lo: number, hi: number) => v >= lo && v <= hi;
+  if (v === 1 || inR(17, 25)) return "succès";
+  if (inR(2, 4) || inR(26, 32)) return "à relancer";
+  if (inR(5, 7) || inR(33, 39)) return "refus";
+  if (inR(9, 12) || inR(40, 46)) return "injoignable";
+  if (inR(13, 16) || inR(47, 51)) return "mauvais contact";
+  return "?";
+}
 const TASK_STATUS: Record<number, string> = { 1: "À faire", 2: "En retard", 3: "Terminée" };
 
 type Json = Record<string, unknown>;
@@ -175,12 +185,16 @@ export async function exploreFlunter(key: string, fetchFn: typeof fetch = fetch,
 
   const prefsRes = await get("/organization/preferences");
   const prefs = obj(obj(prefsRes).data);
-  const rawOutcomes = Array.isArray(prefs.outcomes) ? (prefs.outcomes as Json[]) : [];
-  const outcomes = rawOutcomes.map((o) => ({
-    id: str(o.id ?? o.value ?? o.uuid),
-    label: str(o.label ?? o.name ?? o.title),
-    group: str(obj(o.group).slug ?? obj(o.group).name ?? o.group ?? o.slug ?? o.type),
-  }));
+  // Documented shape: a map keyed by outcome value, each { label, value, enabled, editable, custom }. No group field:
+  // the group comes from the value ranges in the API spec. Disabled outcomes are left out.
+  const rawOutcomes = Array.isArray(prefs.outcomes) ? (prefs.outcomes as Json[]) : (Object.values(obj(prefs.outcomes)) as Json[]);
+  const outcomes = rawOutcomes
+    .filter((o) => o && o.enabled !== false)
+    .map((o) => ({
+      id: str(o.value ?? o.id),
+      label: str(o.label ?? o.name) + (o.custom ? " (perso)" : ""),
+      group: outcomeGroup(Number(o.value ?? o.id)),
+    }));
 
   const campaignsRes = await get("/campaigns?limit=200&sort[updatedAt]=DESC");
   const callsRes = await get(`/calls?limit=1&${range}`);

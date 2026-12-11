@@ -79,7 +79,7 @@ test("exploration is GET only, survives failing endpoints, and returns no call v
     const path = new URL(url).pathname;
     if (path === "/v1/users") return Response.json({ data: [{ uuid: "u1", firstName: "Sam", lastName: "Setter", email: "sam@x.test", isManager: true }] });
     if (path === "/v1/workspaces") return page([{ uuid: "w1", name: "Runia" }], 1);
-    if (path === "/v1/organization/preferences") return Response.json({ data: { outcomes: [{ id: 1, label: "RDV pris", group: "success" }] } });
+    if (path === "/v1/organization/preferences") return Response.json({ data: { enableTranscriptions: true, outcomes: { "1": { label: "RDV pris", value: 1, enabled: true, editable: true, custom: true }, "5": { label: "outcome.not_interested", value: 5, enabled: true, editable: false, custom: false }, "9": { label: "x", value: 9, enabled: false } } } });
     if (path === "/v1/campaigns") return page([{ uuid: "c1", name: "Client A - Décembre" }], 1);
     if (path === "/v1/calls") return page([{ uuid: "call1", to: "+32470000000", callStatus: 7, contact: { name: "Jean Test" } }], 42);
     if (path === "/v1/tasks") return page([], 3);
@@ -91,7 +91,10 @@ test("exploration is GET only, survives failing endpoints, and returns no call v
   assert.ok(seen.every((s) => s.method === "GET"));
   assert.ok(seen.some((s) => s.url.includes("search[dateRange][from]=2026-11-12&search[dateRange][to]=2026-12-11")));
   assert.deepEqual(o.users, [{ uuid: "u1", name: "Sam Setter", email: "sam@x.test", role: "manager" }]);
-  assert.deepEqual(o.outcomes, [{ id: "1", label: "RDV pris", group: "success" }]);
+  assert.deepEqual(o.outcomes, [
+    { id: "1", label: "RDV pris (perso)", group: "succès" },
+    { id: "5", label: "outcome.not_interested", group: "refus" },
+  ]);
   assert.equal(o.calls30d.total, 42);
   assert.equal(o.contactsTotal, 900);
   assert.deepEqual(o.campaigns.names, ["Client A - Décembre"]);
