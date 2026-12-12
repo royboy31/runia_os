@@ -44,6 +44,8 @@ const now = new Date().toISOString();
               <th>Statut</th>
               <th>Qualification</th>
               <th>Présence</th>
+              <th>Enregistrement</th>
+              <th>Historique</th>
               <th />
             </tr>
           </thead>
@@ -65,6 +67,18 @@ const now = new Date().toISOString();
                   <td>{m.status === "cancelled" ? "—" : <span class={`badge ${q.badge}`}>{q.text}</span>}</td>
                   <td>
                     <span class={`badge ${a.badge}`}>{a.text}</span>
+                  </td>
+                  <td>
+                    {m.recording_url ? (
+                      <a href={m.recording_url} target="_blank" rel="noopener noreferrer">
+                        Écouter
+                      </a>
+                    ) : (
+                      <span class="muted">—</span>
+                    )}
+                  </td>
+                  <td style="white-space:nowrap">
+                    <a href={`/client/rendez-vous/${m.id}#historique`}>Voir l'historique</a>
                   </td>
                   <td style="text-align:right;white-space:nowrap">
                     <a href={`/client/rendez-vous/${m.id}`}>{m.status !== "cancelled" && m.meeting_at < now && (!m.qualification || !m.attendance) ? "Donner mon avis" : "Voir"}</a>
