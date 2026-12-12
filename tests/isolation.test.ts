@@ -48,12 +48,15 @@ test("admins, setters and anonymous visitors cannot get a client scope", async (
   assert.throws(() => clientScope(db, null), ForbiddenScope);
 });
 
-test("client() returns only the user's own client, and nothing once archived", async () => {
+test("client() returns only the user's own client, still readable once archived", async () => {
   const { db, a, A, B } = await setup();
   assert.equal((await A.client())?.name, "Client A");
   assert.equal((await B.client())?.name, "Client B");
   await db.prepare("UPDATE clients SET status = 'archived' WHERE id = ?").bind(a).run();
-  assert.equal(await A.client(), null);
+  const archived = await A.client();
+  assert.equal(archived?.name, "Client A");
+  assert.equal(archived?.status, "archived");
+  assert.equal((await B.client())?.status, "active");
 });
 
 test("missionSteps() returns only the user's own timeline", async () => {
@@ -138,6 +141,24 @@ test("campaigns() returns only the user's own Lemlist campaigns", async () => {
   const mine = await A.campaigns();
   assert.equal(mine.length, 2);
   for (const c of await B.campaigns()) assert.ok(!mine.some((m) => m.id === c.id));
+});
+
+test("campaignTargets() counts only the user's own campaigns, emails, calls and meetings", async () => {
+  const { db, a, A, B } = await setup();
+  const mine = await A.campaignTargets();
+  assert.equal(mine.length, 2);
+  const theirs = await B.campaignTargets();
+  assert.ok(theirs.length > 0);
+  const ownSent = (await db.prepare("SELECT count(*) AS n FROM email_events WHERE client_id = ? AND type = 'sent' AND campaign_id IS NOT NULL").bind(a).first<{ n: number }>())!.n;
+  assert.equal(mine.reduce((s, c) => s + c.sent, 0), ownSent);
+  // Every call and meeting counted for A belongs to A: a campaign never counts more than A has.
+  const ownCalls = (await db.prepare("SELECT count(*) AS n FROM calls WHERE client_id = ?").bind(a).first<{ n: number }>())!.n;
+  const ownMeetings = (await db.prepare("SELECT count(*) AS n FROM meetings WHERE client_id = ? AND status <> 'cancelled'").bind(a).first<{ n: number }>())!.n;
+  for (const c of mine) {
+    assert.ok(c.calls <= ownCalls && c.meetings <= ownMeetings);
+    assert.ok(c.prospects > 0);
+  }
+  assert.equal(mine[0].status, "running", "running campaigns come first");
 });
 
 test("prospects(), prospectCounts() and prospect(id) never show another client's prospects", async () => {

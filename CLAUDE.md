@@ -81,13 +81,14 @@ merging `develop` into `main`.
 - `src/pages/`: French URLs. `src/styles/global.css`: all styles; brand colours are CSS variables at the top.
 
 ## Status
-Built: Lemlist sync, all client screens (dashboard, prospects with per-lead numbers, rendez-vous with qualification/attendance and
+Built: Lemlist sync, all client screens (dashboard with « Cibles » per Lemlist campaign, prospects with per-lead numbers, rendez-vous with qualification/attendance and
 prospect history, À recontacter / Demandes de mail with CSV, résultats), setter screens (mes chiffres,
 classement, À traiter, rendez-vous de demain), admin (clients overview, prospects, rendez-vous + billable count,
 classement + goals, À attribuer).
 Flunter sync built (calls, callbacks, email requests; meetings via À traiter). Open with Runia: how calls map to clients
 beyond the email match (campaign or workspace per client?) and where setters record the meeting date. Brevo emails are built but off until the key and sender domain exist
 (links are shown to the admin meanwhile). Everyone can change their password at `/compte`.
+Archived clients keep access to their space (mission over, data stays available); deactivate users to cut access.
 Login attempts are limited (5 per email, 20 per IP, 15 min; `login_failures`). Leaderboard points (`POINTS_PER_MEETING`) are a placeholder until Runia decides.
 Workers Free limits each run to 50 subrequests: `MAX_PAGES_PER_RUN` in `lemlist-sync.ts` can go up on
 Workers Paid.

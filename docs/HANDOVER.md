@@ -8,7 +8,7 @@ Checklist for the first production release and for handing the tool to Runia. Ti
 - [ ] Does the client see which setter booked each meeting (name shown on the rendez-vous pages)?
 - [ ] Weekly client email: yes or no, and its wording (preview: admin › client › « E-mail de la semaine »).
 - [ ] Domain (e.g. `os.runia.be`) and brand colours (CSS variables at the top of `src/styles/global.css`).
-- [ ] What clients that are archived still see (today: they lose access).
+- [x] What clients that are archived still see: everything, read-only in practice (contacts, rendez-vous, résultats, exports), as Roy asked at the kickoff (08/12). To cut access, deactivate the client's users.
 - [ ] Data retention: how long after a mission ends Runia deletes a client's data (admin › client › archive, then « Supprimer définitivement »).
 - [ ] Privacy page `/confidentialite`: Runia's legal name, address and contact email; check the wording (Runia's role for prospect data: data processor for its clients?).
 

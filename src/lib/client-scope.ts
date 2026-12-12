@@ -7,7 +7,7 @@
 import type { Db } from "./db.ts";
 import type { SessionUser } from "./auth.ts";
 import type { Range } from "./time.ts";
-import { callsPerDay, emailTotals, lemlistCampaigns, meetingVerdicts, monthlyTotals, phoneTotals } from "./reporting.ts";
+import { callsPerDay, campaignTargets, emailTotals, lemlistCampaigns, meetingVerdicts, monthlyTotals, phoneTotals } from "./reporting.ts";
 import { getProspect, listProspects, prospectCounts, type ProspectQuery } from "./prospects.ts";
 import { getMeeting, listFollowUps, listMeetings, prospectHistory, setMeetingFeedback } from "./meetings.ts";
 
@@ -20,11 +20,15 @@ export function clientScope(db: Db, user: SessionUser | null) {
   return {
     clientId,
 
+    /**
+     * The user's client. An archived client (mission over) is still returned: Roy (kickoff, 08/12) wants
+     * the contacts and results to stay available after the mission. To cut access, deactivate the users.
+     */
     client() {
       return db
-        .prepare("SELECT id, name, mission_start_date FROM clients WHERE id = ? AND status = 'active'")
+        .prepare("SELECT id, name, mission_start_date, status FROM clients WHERE id = ?")
         .bind(clientId)
-        .first<{ id: string; name: string; mission_start_date: string | null }>();
+        .first<{ id: string; name: string; mission_start_date: string | null; status: "active" | "archived" }>();
     },
 
     async missionSteps() {
@@ -89,6 +93,10 @@ export function clientScope(db: Db, user: SessionUser | null) {
 
     campaigns() {
       return lemlistCampaigns(db, clientId);
+    },
+
+    campaignTargets() {
+      return campaignTargets(db, clientId);
     },
   };
 }

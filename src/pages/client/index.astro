@@ -7,6 +7,7 @@ import { frDate } from "../../lib/http.ts";
 import { currentMonth, frDateTime, frMonth, monthRange } from "../../lib/time.ts";
 import { prospectName } from "../../lib/meetings.ts";
 import { fmtInt } from "../../lib/labels.ts";
+import { CAMPAIGN_STATUS } from "../../lib/reporting.ts";
 
 const scope = clientScope(env.DB, Astro.locals.user);
 const client = await scope.client();
@@ -14,13 +15,14 @@ if (!client) return new Response("Cet espace client n'est plus actif. Contacte R
 
 const month = currentMonth();
 const range = monthRange(month);
-const [steps, phone, verdicts, email, upcoming, past] = await Promise.all([
+const [steps, phone, verdicts, email, upcoming, past, targets] = await Promise.all([
   scope.missionSteps(),
   scope.phoneTotals(range),
   scope.meetingVerdicts(range),
   scope.emailTotals(range),
   scope.meetings({ when: "upcoming", limit: 5 }),
   scope.meetings({ when: "past", limit: 100 }),
+  scope.campaignTargets(),
 ]);
 const currentIndex = steps.findIndex((s) => !s.done_at);
 const toQualify = past.filter((m) => m.status !== "cancelled" && (m.qualification === null || m.attendance === null)).length;
@@ -38,6 +40,14 @@ const tiles = [
 <AppLayout title="Tableau de bord">
   <h1>{client.name}</h1>
   <p class="sub">Début de mission : {frDate(client.mission_start_date)}</p>
+
+  {
+    client.status === "archived" && (
+      <div class="card muted">
+        La mission est terminée. Tes contacts, rendez-vous et résultats restent disponibles ici, et tu peux toujours les exporter.
+      </div>
+    )
+  }
 
   <div class="card">
     <strong>Avancement de la mission</strong>
@@ -76,6 +86,51 @@ const tiles = [
       ))
     }
   </div>
+
+  {
+    targets.length > 0 && (
+      <>
+        <h2>Cibles <span class="muted" style="font-weight:500">· depuis le début de la mission</span></h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Cible</th>
+                <th>Statut</th>
+                <th>Prospects</th>
+                <th>E-mails envoyés</th>
+                <th>Réponses</th>
+                <th>Appels</th>
+                <th>Rendez-vous</th>
+              </tr>
+            </thead>
+            <tbody>
+              {targets.map((t) => {
+                const st = CAMPAIGN_STATUS[t.status ?? ""] ?? { text: t.status ?? "—", badge: "" };
+                return (
+                  <tr>
+                    <td>
+                      <a href={`/client/prospects?campagne=${encodeURIComponent(t.id)}`}>{t.name}</a>
+                    </td>
+                    <td>
+                      <span class={`badge ${st.badge}`}>{st.text}</span>
+                    </td>
+                    <td>{fmtInt(t.prospects)}</td>
+                    <td>{fmtInt(t.sent)}</td>
+                    <td>{fmtInt(t.replied)}</td>
+                    <td>{fmtInt(t.calls)}</td>
+                    <td>
+                      <strong>{fmtInt(t.meetings)}</strong>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </>
+    )
+  }
 
   <div class="spread">
     <h2>Prochains rendez-vous</h2>

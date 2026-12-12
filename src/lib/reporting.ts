@@ -174,4 +174,52 @@ export async function lemlistCampaigns(db: Db, clientId: string) {
   return results;
 }
 
-export const pct = (part: number, total: number) => (total ? `${Math.round((part / total) * 100)} %` : "—");
+export interface CampaignTarget {
+  id: string;
+  name: string;
+  status: string | null;
+  prospects: number; // distinct people with email activity in this campaign
+  sent: number;
+  replied: number; // distinct prospects
+  calls: number;
+  meetings: number; // not cancelled
+}
+
+const CAMPAIGN_ORDER: Record<string, number> = { running: 0, paused: 1, ended: 2, draft: 3 };
+
+/**
+ * The client's "cibles" (one per Lemlist campaign), since the start of the mission.
+ * A prospect belongs to every campaign it has email activity in; calls and meetings follow the prospect.
+ */
+export async function campaignTargets(db: Db, clientId: string): Promise<CampaignTarget[]> {
+  const { results } = await db
+    .prepare(
+      `WITH members AS (
+         SELECT DISTINCT campaign_id, prospect_id FROM email_events
+          WHERE client_id = ?1 AND campaign_id IS NOT NULL AND prospect_id IS NOT NULL
+       )
+       SELECT k.id, k.name, k.status,
+              (SELECT count(*) FROM members m WHERE m.campaign_id = k.id) AS prospects,
+              (SELECT count(*) FROM email_events x WHERE x.client_id = ?1 AND x.campaign_id = k.id AND x.type = 'sent') AS sent,
+              (SELECT count(DISTINCT x.prospect_id) FROM email_events x WHERE x.client_id = ?1 AND x.campaign_id = k.id AND x.type = 'replied') AS replied,
+              (SELECT count(*) FROM calls c JOIN members m ON m.prospect_id = c.prospect_id AND m.campaign_id = k.id WHERE c.client_id = ?1) AS calls,
+              (SELECT count(*) FROM meetings t JOIN members m ON m.prospect_id = t.prospect_id AND m.campaign_id = k.id
+                WHERE t.client_id = ?1 AND t.status <> 'cancelled') AS meetings
+         FROM lemlist_campaigns k
+        WHERE k.client_id = ?1`,
+    )
+    .bind(clientId)
+    .all<CampaignTarget>();
+  return results.sort(
+    (a, b) => (CAMPAIGN_ORDER[a.status ?? ""] ?? 4) - (CAMPAIGN_ORDER[b.status ?? ""] ?? 4) || a.name.localeCompare(b.name, "fr"),
+  );
+}
+
+export const CAMPAIGN_STATUS: Record<string, { text: string; badge: string }> = {
+  running: { text: "En cours", badge: "ok" },
+  paused: { text: "En pause", badge: "warn" },
+  ended: { text: "Terminée", badge: "" },
+  draft: { text: "En préparation", badge: "" },
+};
+
+export const pct =(part: number, total: number) => (total ? `${Math.round((part / total) * 100)} %` : "—");
