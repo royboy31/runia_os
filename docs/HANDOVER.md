@@ -24,7 +24,7 @@ Checklist for the first production release and for handing the tool to Runia. Ti
 - [x] Phase 0 with Guillaume's key (read-only): call, contact, user and task shapes. No meetings endpoint, no meeting date.
 - [ ] Map each setter to their Flunter user (automatic when the email is the same; otherwise admin › Flunter).
 - [x] Build the sync (fills `calls`, `follow_ups`; unknown client → « À attribuer »; meetings confirmed in « À traiter »).
-- [ ] Runia: Flunter contacts need the prospect's email for automatic attribution; confirm the fallback for meeting dates (setter in « À traiter »).
+- [ ] Runia: use one Flunter campaign per client, and link each one (admin › Flunter › Campagnes). Without a link, a call is attributed only by the prospect's email; confirm the fallback for meeting dates (setter in « À traiter »).
 
 ## 4. Production release
 - [ ] `npm run db:migrate:production` (migrations 0001 to the latest), **before** merging.

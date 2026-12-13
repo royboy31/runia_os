@@ -6,6 +6,8 @@ import { field, frDate } from "../../lib/http.ts";
 import { exploreFlunter, FlunterError, getFlunterAccount, getFlunterKey, importFlunterKey, setFlunterKey, setSetterFlunterId, type FlunterOverview } from "../../lib/flunter.ts";
 import { frDateTime } from "../../lib/time.ts";
 import { syncFlunter } from "../../lib/flunter-sync.ts";
+import { linkFlunterCampaign, listFlunterCampaigns } from "../../lib/flunter-campaigns.ts";
+import { listClients } from "../../lib/admin.ts";
 
 let ok = "";
 let error = "";
@@ -36,6 +38,9 @@ if (Astro.request.method === "POST") {
     } else if (field(form, "action") === "setter") {
       await setSetterFlunterId(env.DB, field(form, "user"), field(form, "flunter_id"));
       ok = "Lien enregistré.";
+    } else if (field(form, "action") === "campaign") {
+      const n = await linkFlunterCampaign(env.DB, field(form, "campaign"), field(form, "client"));
+      ok = field(form, "client") ? `Campagne reliée : ${n} appel(s) rattaché(s) au client grâce à ce lien.` : "Lien retiré : les appels qu'il avait rattachés attendent de nouveau dans « À attribuer ».";
     }
   } catch (e) {
     if (!(e instanceof FlunterError)) throw e;
@@ -43,6 +48,8 @@ if (Astro.request.method === "POST") {
   }
 }
 const account = await getFlunterAccount(env.DB);
+const campaigns = await listFlunterCampaigns(env.DB);
+const clients = (await listClients(env.DB)).filter((c) => c.status === "active");
 const stats = await env.DB
   .prepare(
     `SELECT count(*) AS calls, count(client_id) AS attributed, count(*) - count(client_id) AS unattributed,
@@ -64,7 +71,7 @@ const { results: setters } = await env.DB
   <h1>Flunter</h1>
   <p class="sub">
     L'outil d'appel des commerciaux. Runia OS le lit seulement (jamais d'écriture), toutes les 30 minutes : les appels, et les rappels encore ouverts
-    (« À recontacter »). Un appel est rattaché à un client quand l'e-mail du contact est celui d'un prospect Lemlist d'un seul client ; sinon il attend dans
+    (« À recontacter »). Un appel est rattaché au client de sa campagne Flunter quand elle est reliée (ci-dessous) ; sinon, quand l'e-mail du contact est celui d'un prospect Lemlist d'un seul client. Les autres attendent dans
     « À attribuer ». Un appel réussi met le prospect dans « À traiter », où le commercial indique la date du rendez-vous (Flunter ne la donne pas).
   </p>
   {ok && <div class="flash ok">{ok}</div>}
@@ -200,6 +207,53 @@ const { results: setters } = await env.DB
         <h3>Structure d'une tâche</h3>
         <pre style="white-space:pre-wrap;font-size:12px">{overview.taskShape.join("\n") || "Aucune tâche."}</pre>
       </div>
+    )
+  }
+
+  <h2 id="campagnes">Campagnes Flunter ↔ clients</h2>
+  <p class="sub" style="margin-top:-6px">
+    Une campagne Flunter par client. Dès qu'elle est reliée, ses appels en attente et les suivants vont chez ce client, qui les voit dans son espace.
+    Si tu changes ou retires le lien, seuls les appels rattachés par ce lien bougent ; les rendez-vous déjà confirmés restent.
+  </p>
+  {
+    campaigns.length ? (
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Campagne</th>
+              <th>Appels</th>
+              <th>À attribuer</th>
+              <th>Dernier appel</th>
+              <th style="min-width:280px">Client</th>
+            </tr>
+          </thead>
+          <tbody>
+            {campaigns.map((c) => (
+              <tr>
+                <td><strong>{c.name}</strong></td>
+                <td>{c.calls}</td>
+                <td>{c.waiting}</td>
+                <td style="white-space:nowrap">{c.last_call ? frDateTime(c.last_call) : "—"}</td>
+                <td>
+                  <form method="post" class="inline" style="display:flex;gap:8px;align-items:center">
+                    <input type="hidden" name="action" value="campaign" />
+                    <input type="hidden" name="campaign" value={c.id} />
+                    <select name="client" style="margin:0" aria-label={`Client de la campagne ${c.name}`}>
+                      <option value="">Pas reliée</option>
+                      {c.client_id && c.client_status !== "active" && <option value={c.client_id} selected>{c.client_name} (archivé)</option>}
+                      {clients.map((cl) => <option value={cl.id} selected={cl.id === c.client_id}>{cl.name}</option>)}
+                    </select>
+                    <button class="btn small secondary" type="submit">Enregistrer</button>
+                  </form>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : (
+      <div class="card muted">Aucune campagne lue pour le moment : elles apparaissent à la prochaine lecture des appels.</div>
     )
   }
 

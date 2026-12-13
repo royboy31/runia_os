@@ -7,6 +7,7 @@ import type { Db } from "../src/lib/db.ts";
 import { createClient, inviteUser } from "../src/lib/admin.ts";
 import { setFlunterKey, setSetterFlunterId } from "../src/lib/flunter.ts";
 import { normalizeCall, syncFlunter } from "../src/lib/flunter-sync.ts";
+import { linkFlunterCampaign, listFlunterCampaigns } from "../src/lib/flunter-campaigns.ts";
 import { attributeCall, confirmMeeting, listToTriage, listUnattributedCalls } from "../src/lib/meetings.ts";
 import { listFollowUps } from "../src/lib/meetings.ts";
 
@@ -229,4 +230,57 @@ test("normalizeCall keeps no transcript and drops calls in progress", () => {
   assert.ok(!JSON.stringify(c).includes("texte complet"));
   assert.equal(normalizeCall(call("k2", null, { callStatus: 1 }), labels), null);
   assert.equal(normalizeCall(call("k3", null, { callStatus: 7, callOutcome: 40 }), labels)!.answered, 0, "voicemail is not answered");
+});
+
+test("a linked campaign gives its calls to its client, and only those", async () => {
+  const { db, a, b } = await setup();
+  const other = { uuid: "camp-2", name: "Autre campagne" };
+  const state = {
+    calls: [
+      call("k1", "new@exemple.test", { callOutcome: 26 }),
+      call("k2", "new@exemple.test", { createdAt: "2026-12-11T09:00:00Z", contact: { uuid: "c-other", email: "new@exemple.test", name: "Même personne" } }),
+      call("k3", "both@exemple.test"), // in two clients: the campaign settles it
+      call("k4", null), // no email at all
+      call("k5", null, { contact: { uuid: "c-k4", email: null, name: "Contact k4" } }), // same contact as k4
+      call("k6", "bob@exemple.test"), // B's prospect, attributed by email before the link: untouched
+      call("k7", "unknown@exemple.test", { campaign: other }),
+      call("k8", "stray@exemple.test", { campaign: null }),
+    ],
+    tasks: [],
+  };
+  await syncFlunter(db, ENC, { fetchFn: fakeFlunter(state).fn, now: NOW });
+  assert.deepEqual((await listFlunterCampaigns(db)).map((c) => [c.id, c.client_id, c.calls, c.waiting]).sort(), [["camp", null, 6, 5], ["camp-2", null, 1, 1]]);
+
+  assert.equal(await linkFlunterCampaign(db, "camp", a), 5);
+  const owners = async () => Object.fromEntries((await rows(db, "SELECT external_id, client_id FROM calls")).map((c) => [c.external_id, c.client_id]));
+  assert.deepEqual(await owners(), { k1: a, k2: a, k3: a, k4: a, k5: a, k6: b, k7: null, k8: null });
+  // Same email or same contact = one prospect; every attributed call has a prospect of its own client.
+  assert.equal((await rows(db, "SELECT id FROM prospects WHERE client_id = ? AND source = 'flunter'", a)).length, 2);
+  assert.equal((await rows(db, "SELECT k.id FROM calls k LEFT JOIN prospects p ON p.id = k.prospect_id AND p.client_id = k.client_id WHERE k.client_id IS NOT NULL AND p.id IS NULL")).length, 0);
+  assert.equal((await listFollowUps(db, a, "email_request")).length, 1);
+
+  // Later calls follow the link, even when the email alone says another client; re-reading changes nothing.
+  state.calls.push(call("k9", "bob@exemple.test", { createdAt: "2026-12-12T08:00:00Z" }));
+  await syncFlunter(db, ENC, { fetchFn: fakeFlunter(state).fn, now: NOW });
+  assert.equal((await owners()).k9, a);
+  assert.equal((await listFollowUps(db, a, "email_request")).length, 1);
+});
+
+test("changing or removing a campaign link takes back only what the link attributed", async () => {
+  const { db, a, b } = await setup();
+  const state = { calls: [call("k1", "new@exemple.test", { callOutcome: 26 }), call("k2", "anne@exemple.test")], tasks: [] };
+  await syncFlunter(db, ENC, { fetchFn: fakeFlunter(state).fn, now: NOW });
+  await linkFlunterCampaign(db, "camp", a);
+  assert.equal(await linkFlunterCampaign(db, "camp", b), 1);
+  const owners = () => rows(db, "SELECT external_id, client_id FROM calls ORDER BY external_id");
+  assert.deepEqual(await owners(), [{ external_id: "k1", client_id: b }, { external_id: "k2", client_id: a }]);
+  assert.equal((await rows(db, "SELECT id FROM prospects WHERE client_id = ? AND source = 'flunter'", a)).length, 0, "nothing left at the wrong client");
+  assert.equal((await listFollowUps(db, a, "email_request")).length, 0);
+  assert.equal((await listFollowUps(db, b, "email_request")).length, 1);
+
+  await linkFlunterCampaign(db, "camp", "");
+  assert.deepEqual(await owners(), [{ external_id: "k1", client_id: null }, { external_id: "k2", client_id: a }]);
+  await assert.rejects(() => linkFlunterCampaign(db, "nope", a), /introuvable/);
+  await db.prepare("UPDATE clients SET status = 'archived' WHERE id = ?").bind(b).run();
+  await assert.rejects(() => linkFlunterCampaign(db, "camp", b), /archivé/);
 });

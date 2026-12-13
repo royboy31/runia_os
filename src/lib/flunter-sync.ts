@@ -2,7 +2,8 @@
 // Runs from the cron trigger (src/worker.ts, at :15 and :45) and from the admin's button on /admin/flunter.
 //
 // Attribution first: Flunter has one account for all of Runia, so a call does not say which client it
-// was for. A call belongs to a client when its contact's email is the email of a prospect of exactly one
+// was for. When an admin linked its Flunter campaign to a client (src/lib/flunter-campaigns.ts), the call
+// is that client's. Otherwise a call belongs to a client when its contact's email is the email of a prospect of exactly one
 // active client (from Lemlist). No email, no match or several clients: client_id stays NULL and the call
 // waits in "À attribuer". Each run retries those calls, so a call is attributed as soon as the matching
 // Lemlist prospect is synced; an admin can also attribute it by hand. A client is never guessed.
@@ -19,6 +20,7 @@ import type { Db } from "./db.ts";
 import { nowIso } from "./db.ts";
 import { decryptSecret } from "./crypto.ts";
 import { localDate } from "./time.ts";
+import { applyCampaignLinks, EMAIL_REQUESTS } from "./flunter-campaigns.ts";
 import { FlunterError, flunterGet, listOf, obj, outcomeGroupKey, outcomeLabels, pagesOf, type Json } from "./flunter.ts";
 
 /** Flunter requests per run (rate limit: 10 in a burst). Each request is one page of up to 1000 calls. */
@@ -62,6 +64,8 @@ export function normalizeCall(c: Json, labels: Map<number, string>) {
     name: s(contact.name, 120),
     user: s(obj(c.user).uuid, 100),
     campaign: s(obj(c.campaign).name, 120),
+    campaignId: s(obj(c.campaign).uuid, 100),
+    contactId: s(contact.uuid, 100),
     at: at.toISOString(),
     // Answered: the call connected and the outcome is not "unreachable" (voicemail, no one, ...).
     answered: (status === 3 || status === 7) && group !== "unreachable" ? 1 : 0,
@@ -101,14 +105,18 @@ WITH j AS (
          json_extract(value, '$.user') AS user, json_extract(value, '$.campaign') AS campaign, json_extract(value, '$.at') AS at,
          json_extract(value, '$.answered') AS answered, json_extract(value, '$.duration') AS duration,
          json_extract(value, '$.outcome') AS outcome, json_extract(value, '$.group') AS grp,
-         json_extract(value, '$.summary') AS summary, json_extract(value, '$.recording') AS recording
+         json_extract(value, '$.summary') AS summary, json_extract(value, '$.recording') AS recording,
+         json_extract(value, '$.campaignId') AS campaign_id, json_extract(value, '$.contactId') AS contact_id
     FROM json_each(?1)
 ), ${MATCH}
 INSERT INTO calls (id, client_id, prospect_id, setter_user_id, source, external_id, campaign_label, contact_label, called_at,
-                   answered, duration_s, outcome, contact_email, flunter_user_id, outcome_group, summary, recording_url)
+                   answered, duration_s, outcome, contact_email, flunter_user_id, outcome_group, summary, recording_url,
+                   flunter_campaign_id, flunter_contact_id)
 SELECT lower(hex(randomblob(16))), m.client_id, m.prospect_id, (SELECT st.user_id FROM setters st WHERE st.flunter_user_id = j.user),
-       'flunter', j.id, j.campaign, j.name, j.at, j.answered, j.duration, j.outcome, j.email, j.user, j.grp, j.summary, j.recording
+       'flunter', j.id, j.campaign, j.name, j.at, j.answered, j.duration, j.outcome, j.email, j.user, j.grp, j.summary, j.recording,
+       j.campaign_id, j.contact_id
   FROM j LEFT JOIN m ON m.email = j.email
+   AND NOT EXISTS (SELECT 1 FROM flunter_campaigns f WHERE f.id = j.campaign_id AND f.client_id IS NOT NULL)
  WHERE true
 ON CONFLICT (source, external_id) DO UPDATE SET
   client_id      = coalesce(calls.client_id, excluded.client_id),
@@ -117,6 +125,8 @@ ON CONFLICT (source, external_id) DO UPDATE SET
   setter_user_id = coalesce(calls.setter_user_id, excluded.setter_user_id),
   campaign_label = excluded.campaign_label,
   contact_label  = excluded.contact_label,
+  flunter_campaign_id = coalesce(excluded.flunter_campaign_id, calls.flunter_campaign_id),
+  flunter_contact_id  = coalesce(excluded.flunter_contact_id, calls.flunter_contact_id),
   contact_email  = excluded.contact_email,
   flunter_user_id = excluded.flunter_user_id,
   answered       = excluded.answered,
@@ -125,6 +135,13 @@ ON CONFLICT (source, external_id) DO UPDATE SET
   outcome_group  = excluded.outcome_group,
   summary        = coalesce(excluded.summary, calls.summary),
   recording_url  = coalesce(excluded.recording_url, calls.recording_url)`;
+
+// Campaigns seen in these calls, for the admin to link. The link itself is never touched here.
+const UPSERT_CAMPAIGNS = `
+INSERT INTO flunter_campaigns (id, name, updated_at)
+SELECT json_extract(value, '$.campaignId'), coalesce(json_extract(value, '$.campaign'), 'Sans nom'), ?2
+  FROM json_each(?1) WHERE json_extract(value, '$.campaignId') IS NOT NULL
+ON CONFLICT (id) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at WHERE name <> excluded.name`;
 
 const UPSERT_CALLBACKS = `
 WITH j AS (
@@ -138,25 +155,19 @@ SELECT lower(hex(randomblob(16))), m.client_id, m.prospect_id, 'callback', 'flun
  WHERE true
 ON CONFLICT (source, external_id) DO UPDATE SET due_date = excluded.due_date, reason = excluded.reason`;
 
-// Calls still waiting in "À attribuer" whose email now matches exactly one client.
+// Calls still waiting in "À attribuer" whose email now matches exactly one client (linked campaigns decide alone).
 const REATTRIBUTE = `
 UPDATE calls SET
   client_id   = (SELECT p.client_id FROM prospects p JOIN clients c ON c.id = p.client_id AND c.status = 'active' WHERE lower(p.email) = calls.contact_email LIMIT 1),
   prospect_id = (SELECT min(p.id) FROM prospects p JOIN clients c ON c.id = p.client_id AND c.status = 'active' WHERE lower(p.email) = calls.contact_email)
  WHERE source = 'flunter' AND client_id IS NULL AND contact_email IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM flunter_campaigns f WHERE f.id = calls.flunter_campaign_id AND f.client_id IS NOT NULL)
    AND (SELECT count(DISTINCT p.client_id) FROM prospects p JOIN clients c ON c.id = p.client_id AND c.status = 'active'
          WHERE lower(p.email) = calls.contact_email) = 1`;
 
 const REMAP_SETTERS = `
 UPDATE calls SET setter_user_id = (SELECT st.user_id FROM setters st WHERE st.flunter_user_id = calls.flunter_user_id)
  WHERE source = 'flunter' AND setter_user_id IS NULL AND flunter_user_id IS NOT NULL`;
-
-// "Demandes de mail": attributed calls whose outcome label mentions an email. Dated by the call.
-const EMAIL_REQUESTS = `
-INSERT OR IGNORE INTO follow_ups (id, client_id, prospect_id, kind, source, external_id, reason, created_at)
-SELECT lower(hex(randomblob(16))), client_id, prospect_id, 'email_request', 'flunter', 'call:' || external_id, outcome, called_at
-  FROM calls
- WHERE source = 'flunter' AND client_id IS NOT NULL AND prospect_id IS NOT NULL AND lower(coalesce(outcome, '')) LIKE '%mail%'`;
 
 /** Links setters to their Flunter user when both use the same email address and neither is linked yet. */
 async function linkSettersByEmail(db: Db, key: string, fetchFn: typeof fetch): Promise<void> {
@@ -215,7 +226,10 @@ export async function syncFlunter(
       );
       const rows = listOf(res);
       const calls = rows.map((c) => normalizeCall(c, labels)).filter((c) => c !== null);
-      if (calls.length) await db.prepare(UPSERT_CALLS).bind(JSON.stringify(calls)).run();
+      if (calls.length) {
+        const json = JSON.stringify(calls);
+        await db.batch([db.prepare(UPSERT_CAMPAIGNS).bind(json, nowIso()), db.prepare(UPSERT_CALLS).bind(json)]);
+      }
       r.calls += calls.length;
       for (const c of rows) {
         const at = s(c.createdAt);
@@ -249,7 +263,7 @@ export async function syncFlunter(
   }
 
   // 3) Finish links made possible since (new Lemlist prospects, new setter links), then email requests.
-  await db.batch([db.prepare(REATTRIBUTE), db.prepare(REMAP_SETTERS), db.prepare(EMAIL_REQUESTS)]);
+  await db.batch([...applyCampaignLinks(db), db.prepare(REATTRIBUTE), db.prepare(REMAP_SETTERS), db.prepare(EMAIL_REQUESTS)]);
   const counts = await db
     .prepare("SELECT count(client_id) AS attributed, count(*) - count(client_id) AS unattributed FROM calls WHERE source = 'flunter'")
     .first<{ attributed: number; unattributed: number }>();
