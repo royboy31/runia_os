@@ -18,10 +18,10 @@ const campaign = campaigns.find((c) => c.id === campaignParam);
 const range = monthRange(month);
 
 const [phone, verdicts, email, perDay, monthly] = await Promise.all([
-  scope.phoneTotals(range),
-  scope.meetingVerdicts(range),
+  scope.phoneTotals(range, campaign?.id),
+  scope.meetingVerdicts(range, campaign?.id),
   scope.emailTotals(range, campaign?.id),
-  scope.callsPerDay(range),
+  scope.callsPerDay(range, campaign?.id),
   scope.monthlyTotals(months.slice(0, 6), campaign?.id),
 ]);
 const maxDay = Math.max(1, ...perDay.map((d) => d.calls));
@@ -41,7 +41,7 @@ const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`
         </select>
       </div>
       <div>
-        <label for="campagne">Campagne e-mail</label>
+        <label for="campagne">Campagne</label>
         <select id="campagne" name="campagne">
           <option value="">Toutes les campagnes</option>
           {campaigns.map((c) => <option value={c.id} selected={c.id === campaign?.id}>{c.name}</option>)}
@@ -51,9 +51,9 @@ const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`
     </form>
   </div>
 
-  <div class="section-label">Téléphone · {frMonth(month)}</div>
-  <div class="tiles small">
-    <div class="tile">
+  <div class="section-label">Téléphone{campaign ? ` · ${campaign.name}` : ""} · {frMonth(month)}</div>
+  <div class="tiles small four">
+    <div class="tile dark">
       <div class="label">Appels</div>
       <div class="value">{fmtInt(phone.calls)}</div>
     </div>
@@ -62,19 +62,19 @@ const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`
       <div class="value">{fmtInt(phone.answered)}</div>
       <div class="hint">{pct(phone.answered, phone.calls)} des appels</div>
     </div>
-    <div class="tile dark">
+    <div class="tile accent">
       <div class="label">Rendez-vous pris</div>
       <div class="value">{fmtInt(phone.meetings)}</div>
       <div class="hint">{pct(phone.meetings, phone.answered)} des décrochés</div>
     </div>
-    <div class="tile">
+    <div class="tile ink">
       <div class="label">Demandes de mail</div>
       <div class="value">{fmtInt(phone.emailRequests)}</div>
     </div>
   </div>
 
   <div class="section-label">Rendez-vous passés · {frMonth(month)} <span class="muted" style="font-weight:500">(ton avis sur chaque rendez-vous)</span></div>
-  <div class="tiles small">
+  <div class="tiles small four">
     <div class="tile">
       <div class="label">Rendez-vous passés</div>
       <div class="value">{fmtInt(verdicts.held)}</div>
@@ -98,8 +98,8 @@ const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`
   </div>
 
   <div class="section-label">E-mail{campaign ? ` · ${campaign.name}` : ""} · {frMonth(month)}</div>
-  <div class="tiles small">
-    <div class="tile">
+  <div class="tiles small four">
+    <div class="tile dark">
       <div class="label">Envoyés</div>
       <div class="value">{fmtInt(email.sent)}</div>
     </div>
@@ -108,12 +108,12 @@ const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`
       <div class="value">{fmtInt(email.opened)}</div>
       <div class="hint">personnes</div>
     </div>
-    <div class="tile">
+    <div class="tile accent">
       <div class="label">Réponses</div>
       <div class="value">{fmtInt(email.replied)}</div>
       <div class="hint">personnes</div>
     </div>
-    <div class="tile">
+    <div class="tile ink">
       <div class="label">Intéressés</div>
       <div class="value">{fmtInt(email.interested)}</div>
       <div class="hint">personnes</div>
@@ -194,7 +194,7 @@ const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`
     </table>
   </div>
   <p class="muted" style="font-size:13px">
-    Ouverts, réponses et intéressés comptent des personnes : quelqu'un qui ouvre trois fois un e-mail compte une fois. Le filtre « campagne » s'applique aux chiffres
-    e-mail.
+    Ouverts, réponses et intéressés comptent des personnes : quelqu'un qui ouvre trois fois un e-mail compte une fois. Avec le filtre « campagne », les appels et les
+    rendez-vous comptés sont ceux des prospects contactés par e-mail dans cette campagne.
   </p>
 </AppLayout>

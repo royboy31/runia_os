@@ -136,6 +136,42 @@ test("totals, months and calls per day count only the user's own client, never u
   assert.equal((await A.emailTotals(monthRange(currentMonth()), campaignB)).sent, 0);
 });
 
+test("awaitingFeedback() counts only the user's own past meetings without a verdict", async () => {
+  const { db, a, A, B } = await setup();
+  const own = (await A.meetings({ when: "past" })).filter((m) => m.status !== "cancelled" && (!m.qualification || !m.attendance));
+  assert.ok(own.length > 0);
+  assert.equal(await A.awaitingFeedback(), own.length);
+  const before = await B.awaitingFeedback();
+  await db.prepare("UPDATE meetings SET qualification = 'qualified', attendance = 'attended' WHERE client_id = ?").bind(a).run();
+  assert.equal(await A.awaitingFeedback(), 0);
+  assert.equal(await B.awaitingFeedback(), before);
+});
+
+test("the campaign filter applies to calls, meetings and verdicts, and B's campaign gives A nothing", async () => {
+  const { A, B } = await setup();
+  const all = { from: "2000-01-01T00:00:00Z", to: "2100-01-01T00:00:00Z" };
+  const recent = daysRange(addDays(localDate(new Date()), -90), localDate(new Date()));
+  const month = monthRange(currentMonth());
+  const total = await A.phoneTotals(all);
+  for (const t of await A.campaignTargets()) {
+    const phone = await A.phoneTotals(all, t.id);
+    assert.deepEqual([phone.calls, phone.meetings], [t.calls, t.meetings], "same numbers as Cibles");
+    assert.ok(phone.calls > 0 && phone.calls < total.calls);
+    const inRange = await A.phoneTotals(recent, t.id);
+    assert.equal((await A.callsPerDay(recent, t.id)).reduce((s, d) => s + d.calls, 0), inRange.calls);
+    const [row] = await A.monthlyTotals([currentMonth()], t.id);
+    const p = await A.phoneTotals(month, t.id);
+    assert.deepEqual([row.calls, row.answered, row.meetings, row.emailRequests], [p.calls, p.answered, p.meetings, p.emailRequests]);
+    assert.ok((await A.meetingVerdicts(all, t.id)).held <= (await A.meetingVerdicts(all)).held);
+  }
+  const other = (await B.campaigns())[0].id;
+  assert.deepEqual(await A.phoneTotals(all, other), { calls: 0, answered: 0, meetings: 0, emailRequests: 0 });
+  assert.equal((await A.meetingVerdicts(all, other)).held, 0);
+  assert.equal((await A.callsPerDay(recent, other)).reduce((s, d) => s + d.calls, 0), 0);
+  const [row] = await A.monthlyTotals([currentMonth()], other);
+  assert.deepEqual([row.calls, row.meetings, row.emailRequests], [0, 0, 0]);
+});
+
 test("campaigns() returns only the user's own Lemlist campaigns", async () => {
   const { A, B } = await setup();
   const mine = await A.campaigns();

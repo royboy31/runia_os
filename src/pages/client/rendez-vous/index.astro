@@ -3,10 +3,10 @@
 import { env } from "cloudflare:workers";
 import AppLayout from "../../../layouts/AppLayout.astro";
 import { clientScope } from "../../../lib/client-scope.ts";
-import { frDate } from "../../../lib/http.ts";
+import { field, frDate } from "../../../lib/http.ts";
 import { frDateTime } from "../../../lib/time.ts";
-import { prospectName } from "../../../lib/meetings.ts";
-import { attendanceLabel, qualificationLabel, STATUS_BADGE, STATUS_LABEL } from "../../../lib/labels.ts";
+import { MeetingError, prospectName } from "../../../lib/meetings.ts";
+import { attendanceLabel, STATUS_BADGE, STATUS_LABEL } from "../../../lib/labels.ts";
 
 const scope = clientScope(env.DB, Astro.locals.user);
 if (!(await scope.client())) return new Response("Cet espace client n'est plus actif. Contacte Runia.", { status: 403 });
@@ -14,6 +14,25 @@ if (!(await scope.client())) return new Response("Cet espace client n'est plus a
 const VIEWS = { "a-venir": "upcoming", passes: "past", tous: "all" } as const;
 const vue = (Astro.url.searchParams.get("vue") ?? "a-venir") as keyof typeof VIEWS;
 const when = VIEWS[vue] ?? "upcoming";
+
+// Verdict given straight from a row. The scope only finds the client's own meetings.
+let ok = "";
+let error = "";
+let rejected: { id: string; qualification: string; reason: string; attendance: string } | null = null;
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const input = { id: field(form, "meeting"), qualification: field(form, "qualification"), reason: field(form, "reason"), attendance: field(form, "attendance") };
+  try {
+    const m = await scope.meeting(input.id);
+    if (!m || m.status === "cancelled") throw new MeetingError("Rendez-vous introuvable ou annulé.");
+    await scope.setMeetingFeedback(m.id, { ...input, note: m.client_note ?? "" });
+    ok = `Merci, ton avis sur le rendez-vous avec ${prospectName(m)} est enregistré.`;
+  } catch (e) {
+    if (!(e instanceof MeetingError)) throw e;
+    error = e.message;
+    rejected = input; // keep what was typed
+  }
+}
 const meetings = await scope.meetings({ when, limit: 500 });
 const now = new Date().toISOString();
 ---
@@ -25,6 +44,9 @@ const now = new Date().toISOString();
     s'améliorer.
   </p>
 
+  {error && <div class="flash error">{error}</div>}
+  {ok && <div class="flash ok">{ok}</div>}
+
   <div class="tabs">
     <a href="?vue=a-venir" class={when === "upcoming" ? "active" : ""}>À venir</a>
     <a href="?vue=passes" class={when === "past" ? "active" : ""}>Passés</a>
@@ -34,39 +56,53 @@ const now = new Date().toISOString();
   {
     meetings.length ? (
       <div class="table-wrap">
-        <table>
+        <table class="dense">
           <thead>
             <tr>
-              <th>Rendez-vous</th>
               <th>Contact</th>
               <th>Entreprise</th>
               <th>Appel</th>
+              <th>Date RDV</th>
+              <th>Enregistrement</th>
               <th>Statut</th>
               <th>Qualification</th>
               <th>Présence</th>
-              <th>Enregistrement</th>
               <th>Historique</th>
-              <th />
+              <th class="stick"><span class="sr-only">Action</span></th>
             </tr>
           </thead>
           <tbody>
             {meetings.map((m) => {
-              const q = qualificationLabel(m);
               const a = attendanceLabel(m, now);
+              const typed = rejected?.id === m.id ? rejected : null;
+              const q = typed ? typed.qualification : (m.qualification ?? "");
+              const p = typed ? typed.attendance : (m.attendance ?? "");
+              const reason = typed ? typed.reason : (m.qualification_reason ?? "");
+              const open = m.status !== "cancelled";
+              const formId = `avis-${m.id}`;
+              const name = prospectName(m);
               return (
                 <tr>
-                  <td style="white-space:nowrap">
+                  <td>
+                    <a class="strong" href={`/client/rendez-vous/${m.id}`}>{name}</a>
+                    {m.phone && (
+                      <div class="small-line">
+                        <a href={`tel:${m.phone.replace(/\s/g, "")}`}>{m.phone}</a>
+                      </div>
+                    )}
+                    {m.email && (
+                      <div class="small-line">
+                        <a href={`mailto:${m.email}`} title={m.email}>{m.email}</a>
+                      </div>
+                    )}
+                  </td>
+                  <td>
+                    {m.company ?? "—"}
+                    {m.job_title && <div class="small-line">{m.job_title}</div>}
+                  </td>
+                  <td class="nowrap">{frDate(m.call_at)}</td>
+                  <td class="nowrap">
                     <strong>{frDateTime(m.meeting_at, m.timezone)}</strong>
-                  </td>
-                  <td>{prospectName(m)}</td>
-                  <td>{m.company ?? "—"}</td>
-                  <td style="white-space:nowrap">{frDate(m.call_at)}</td>
-                  <td>
-                    <span class={`badge ${STATUS_BADGE[m.status]}`}>{STATUS_LABEL[m.status]}</span>
-                  </td>
-                  <td>{m.status === "cancelled" ? "—" : <span class={`badge ${q.badge}`}>{q.text}</span>}</td>
-                  <td>
-                    <span class={`badge ${a.badge}`}>{a.text}</span>
                   </td>
                   <td>
                     {m.recording_url ? (
@@ -77,11 +113,44 @@ const now = new Date().toISOString();
                       <span class="muted">—</span>
                     )}
                   </td>
-                  <td style="white-space:nowrap">
-                    <a href={`/client/rendez-vous/${m.id}#historique`}>Voir l'historique</a>
+                  <td>
+                    <span class={`badge ${STATUS_BADGE[m.status]}`}>{STATUS_LABEL[m.status]}</span>
                   </td>
-                  <td style="text-align:right;white-space:nowrap">
-                    <a href={`/client/rendez-vous/${m.id}`}>{m.status !== "cancelled" && m.meeting_at < now && (!m.qualification || !m.attendance) ? "Donner mon avis" : "Voir"}</a>
+                  <td class="verdict">
+                    {open ? (
+                      <>
+                        <select form={formId} name="qualification" class={`pick ${q}`} aria-label={`Qualification du rendez-vous avec ${name}`}>
+                          <option value="" selected={!q}>À indiquer</option>
+                          <option value="qualified" selected={q === "qualified"}>Qualifié</option>
+                          <option value="not_qualified" selected={q === "not_qualified"}>Pas qualifié</option>
+                        </select>
+                        <input form={formId} name="reason" class="pick reason" maxlength="500" value={reason} placeholder="Raison (obligatoire)" aria-label="Pourquoi pas qualifié ?" />
+                      </>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td>
+                    {open && m.meeting_at < now ? (
+                      <select form={formId} name="attendance" class={`pick ${p}`} aria-label={`Présence au rendez-vous avec ${name}`}>
+                        <option value="" selected={!p}>À indiquer</option>
+                        <option value="attended" selected={p === "attended"}>Honoré</option>
+                        <option value="no_show" selected={p === "no_show"}>No-show</option>
+                      </select>
+                    ) : (
+                      <span class={`badge ${a.badge}`}>{a.text}</span>
+                    )}
+                  </td>
+                  <td>
+                    <a href={`/client/rendez-vous/${m.id}#historique`} title="Voir l'historique du prospect">Voir</a>
+                  </td>
+                  <td class="stick">
+                    {open && (
+                      <form id={formId} method="post">
+                        <input type="hidden" name="meeting" value={m.id} />
+                        <button class="btn small" type="submit">Enregistrer</button>
+                      </form>
+                    )}
                   </td>
                 </tr>
               );

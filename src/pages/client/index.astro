@@ -2,12 +2,13 @@
 // Client dashboard. All data comes through clientScope (filtered by the session's client).
 import { env } from "cloudflare:workers";
 import AppLayout from "../../layouts/AppLayout.astro";
+import Icon from "../../components/Icon.astro";
 import { clientScope } from "../../lib/client-scope.ts";
 import { frDate } from "../../lib/http.ts";
 import { currentMonth, frDateTime, frMonth, monthRange } from "../../lib/time.ts";
 import { prospectName } from "../../lib/meetings.ts";
 import { fmtInt } from "../../lib/labels.ts";
-import { CAMPAIGN_STATUS } from "../../lib/reporting.ts";
+import { CAMPAIGN_STATUS, pct } from "../../lib/reporting.ts";
 
 const scope = clientScope(env.DB, Astro.locals.user);
 const client = await scope.client();
@@ -15,31 +16,57 @@ if (!client) return new Response("Cet espace client n'est plus actif. Contacte R
 
 const month = currentMonth();
 const range = monthRange(month);
-const [steps, phone, verdicts, email, upcoming, past, targets] = await Promise.all([
+const [steps, phone, verdicts, email, upcoming, toQualify, targets] = await Promise.all([
   scope.missionSteps(),
   scope.phoneTotals(range),
   scope.meetingVerdicts(range),
   scope.emailTotals(range),
   scope.meetings({ when: "upcoming", limit: 5 }),
-  scope.meetings({ when: "past", limit: 100 }),
+  scope.awaitingFeedback(),
   scope.campaignTargets(),
 ]);
 const currentIndex = steps.findIndex((s) => !s.done_at);
-const toQualify = past.filter((m) => m.status !== "cancelled" && (m.qualification === null || m.attendance === null)).length;
 
-const tiles = [
-  { label: "Rendez-vous pris", value: phone.meetings, dark: true },
-  { label: "Appels", value: phone.calls, hint: `${fmtInt(phone.answered)} décrochés` },
-  { label: "Qualifiés", value: verdicts.qualified, hint: `${fmtInt(verdicts.notQualified)} pas qualifiés · ${fmtInt(verdicts.held)} rendez-vous passés` },
-  { label: "No-show", value: verdicts.noShow, hint: `${fmtInt(verdicts.attended)} honorés${verdicts.awaiting ? ` · ${fmtInt(verdicts.awaiting)} sans avis` : ""}` },
-  { label: "E-mails envoyés", value: email.sent, hint: `${fmtInt(email.opened)} personnes les ont ouverts` },
-  { label: "Réponses", value: email.replied, hint: `${fmtInt(email.interested)} intéressées` },
+const doneCount = steps.filter((s) => s.done_at).length;
+const sections = [
+  {
+    title: "Téléphone",
+    icon: "phone",
+    tiles: [
+      { label: "Appels", value: phone.calls, tone: "dark", hint: "" },
+      { label: "Décrochés", value: phone.answered, tone: "", hint: `${pct(phone.answered, phone.calls)} des appels` },
+      { label: "Rendez-vous pris", value: phone.meetings, tone: "accent", hint: `${pct(phone.meetings, phone.answered)} des décrochés` },
+      { label: "Demandes de mail", value: phone.emailRequests, tone: "ink", hint: "" },
+    ],
+  },
+  {
+    title: "E-mail",
+    icon: "mail",
+    tiles: [
+      { label: "Envoyés", value: email.sent, tone: "dark", hint: "" },
+      { label: "Ouverts", value: email.opened, tone: "", hint: "personnes" },
+      { label: "Réponses", value: email.replied, tone: "accent", hint: "personnes" },
+      { label: "Intéressés", value: email.interested, tone: "ink", hint: "personnes" },
+    ],
+  },
+  {
+    title: "Rendez-vous passés",
+    icon: "calendar",
+    tiles: [
+      { label: "Rendez-vous passés", value: verdicts.held, tone: "", hint: verdicts.awaiting ? `${fmtInt(verdicts.awaiting)} sans avis` : "" },
+      { label: "Qualifiés", value: verdicts.qualified, tone: "", hint: `${fmtInt(verdicts.notQualified)} pas qualifiés` },
+      { label: "Honorés", value: verdicts.attended, tone: "", hint: "" },
+      { label: "No-show", value: verdicts.noShow, tone: "", hint: "" },
+    ],
+  },
 ];
 ---
 
 <AppLayout title="Tableau de bord">
-  <h1>{client.name}</h1>
-  <p class="sub">Début de mission : {frDate(client.mission_start_date)}</p>
+  <div class="card hero">
+    <h1>{client.name}</h1>
+    <p class="sub">Début de mission : <strong>{frDate(client.mission_start_date)}</strong></p>
+  </div>
 
   {
     client.status === "archived" && (
@@ -49,8 +76,19 @@ const tiles = [
     )
   }
 
-  <div class="card">
-    <strong>Avancement de la mission</strong>
+  <div class="card bold">
+    <div class="spread" style="margin-bottom:18px">
+      <strong class="pill">Avancement de la mission</strong>
+      {
+        currentIndex >= 0 ? (
+          <span class="muted">
+            Étape {currentIndex + 1} sur {steps.length} : <strong class="now">{steps[currentIndex].label}</strong>
+          </span>
+        ) : (
+          doneCount > 0 && <span class="muted">Toutes les étapes sont terminées</span>
+        )
+      }
+    </div>
     <div class="timeline">
       {
         steps.map((s, i) => (
@@ -75,17 +113,25 @@ const tiles = [
   }
 
   <h2>Ce mois-ci <span class="muted" style="font-weight:500">· {frMonth(month)}</span></h2>
-  <div class="tiles">
-    {
-      tiles.map((t) => (
-        <div class={`tile ${t.dark ? "dark" : ""}`}>
-          <div class="label">{t.label}</div>
-          <div class="value">{fmtInt(t.value)}</div>
-          {t.hint && <div class="hint">{t.hint}</div>}
+  {
+    sections.map((s) => (
+      <>
+        <h3 class="tiles-title">
+          <Icon name={s.icon} />
+          {s.title}
+        </h3>
+        <div class="tiles four">
+          {s.tiles.map((t) => (
+            <div class={`tile ${t.tone}`}>
+              <div class="label">{t.label}</div>
+              <div class="value">{fmtInt(t.value)}</div>
+              {t.hint && <div class="hint">{t.hint}</div>}
+            </div>
+          ))}
         </div>
-      ))
-    }
-  </div>
+      </>
+    ))
+  }
 
   {
     targets.length > 0 && (

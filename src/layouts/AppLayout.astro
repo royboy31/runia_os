@@ -3,6 +3,8 @@
 import "../styles/global.css";
 import { env } from "cloudflare:workers";
 import type { Role } from "../lib/auth.ts";
+import { clientScope } from "../lib/client-scope.ts";
+import Icon from "../components/Icon.astro";
 
 interface Props {
   title: string;
@@ -10,31 +12,31 @@ interface Props {
 const { title } = Astro.props;
 const user = Astro.locals.user!;
 
-const MENUS: Record<Role, { href: string; label: string }[]> = {
+const MENUS: Record<Role, { href: string; icon: string; label: string }[]> = {
   admin: [
-    { href: "/admin", label: "Clients" },
-    { href: "/admin/rendez-vous", label: "Rendez-vous" },
-    { href: "/admin/prospects", label: "Prospects" },
-    { href: "/admin/classement", label: "Classement" },
-    { href: "/admin/a-traiter", label: "À traiter" },
-    { href: "/admin/rendez-vous-demain", label: "Demain" },
-    { href: "/admin/a-attribuer", label: "À attribuer" },
-    { href: "/admin/equipe", label: "Équipe" },
-    { href: "/admin/sante", label: "Santé" },
+    { href: "/admin", icon: "home", label: "Clients" },
+    { href: "/admin/rendez-vous", icon: "calendar", label: "Rendez-vous" },
+    { href: "/admin/prospects", icon: "people", label: "Prospects" },
+    { href: "/admin/classement", icon: "trophy", label: "Classement" },
+    { href: "/admin/a-traiter", icon: "inbox", label: "À traiter" },
+    { href: "/admin/rendez-vous-demain", icon: "phone", label: "Demain" },
+    { href: "/admin/a-attribuer", icon: "link", label: "À attribuer" },
+    { href: "/admin/equipe", icon: "people", label: "Équipe" },
+    { href: "/admin/sante", icon: "pulse", label: "Santé" },
   ],
   setter: [
-    { href: "/commercial", label: "Mes chiffres" },
-    { href: "/commercial/classement", label: "Classement" },
-    { href: "/commercial/a-traiter", label: "À traiter" },
-    { href: "/commercial/rendez-vous-demain", label: "Rendez-vous de demain" },
+    { href: "/commercial", icon: "chart", label: "Mes chiffres" },
+    { href: "/commercial/classement", icon: "trophy", label: "Classement" },
+    { href: "/commercial/a-traiter", icon: "inbox", label: "À traiter" },
+    { href: "/commercial/rendez-vous-demain", icon: "calendar", label: "Rendez-vous de demain" },
   ],
   client: [
-    { href: "/client", label: "Tableau de bord" },
-    { href: "/client/rendez-vous", label: "Rendez-vous" },
-    { href: "/client/prospects", label: "Prospects" },
-    { href: "/client/a-recontacter", label: "À recontacter" },
-    { href: "/client/demandes-de-mail", label: "Demandes de mail" },
-    { href: "/client/resultats", label: "Résultats" },
+    { href: "/client", icon: "home", label: "Tableau de bord" },
+    { href: "/client/rendez-vous", icon: "calendar", label: "Rendez-vous" },
+    { href: "/client/prospects", icon: "people", label: "Prospects" },
+    { href: "/client/a-recontacter", icon: "phone", label: "À recontacter" },
+    { href: "/client/demandes-de-mail", icon: "mail", label: "Demandes de mail" },
+    { href: "/client/resultats", icon: "chart", label: "Résultats" },
   ],
 };
 const ROLE_LABEL: Record<Role, string> = { admin: "Administrateur", setter: "Commercial", client: "Client" };
@@ -45,6 +47,8 @@ const menu = MENUS[user.role];
 const active = menu
   .filter((m) => path === m.href || path.startsWith(m.href + "/"))
   .sort((a, b) => b.href.length - a.href.length)[0]?.href;
+// Client menu: past meetings still waiting for the client's verdict.
+const awaiting = user.role === "client" ? await clientScope(env.DB, user).awaitingFeedback() : 0;
 ---
 
 <!doctype html>
@@ -60,7 +64,19 @@ const active = menu
     <div class="shell">
       <nav class="side">
         <div class="logo">Runia OS{env.APP_ENV === "preview" && <div class="env-tag">Environnement de test</div>}</div>
-        {menu.map((m) => <a href={m.href} class={m.href === active ? "active" : ""}>{m.label}</a>)}
+        {
+          menu.map((m) => (
+            <a href={m.href} class={m.href === active ? "active" : ""}>
+              <Icon name={m.icon} />
+              {m.label}
+              {m.href === "/client/rendez-vous" && awaiting > 0 && (
+                <span class="count" title="Rendez-vous passés qui attendent ton avis">
+                  {awaiting}
+                </span>
+              )}
+            </a>
+          ))
+        }
         <div class="spacer"></div>
         <div class="me">
           <div><strong>{user.name}</strong></div>

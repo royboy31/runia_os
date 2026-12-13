@@ -9,7 +9,7 @@ import type { SessionUser } from "./auth.ts";
 import type { Range } from "./time.ts";
 import { callsPerDay, campaignTargets, emailTotals, lemlistCampaigns, meetingVerdicts, monthlyTotals, phoneTotals } from "./reporting.ts";
 import { getProspect, listProspects, prospectCounts, type ProspectQuery } from "./prospects.ts";
-import { getMeeting, listFollowUps, listMeetings, prospectHistory, setMeetingFeedback } from "./meetings.ts";
+import { countAwaitingFeedback, getMeeting, listFollowUps, listMeetings, prospectHistory, setMeetingFeedback } from "./meetings.ts";
 
 export class ForbiddenScope extends Error {}
 
@@ -63,6 +63,10 @@ export function clientScope(db: Db, user: SessionUser | null) {
       return setMeetingFeedback(db, clientId, meetingId, input);
     },
 
+    awaitingFeedback() {
+      return countAwaitingFeedback(db, clientId);
+    },
+
     prospectHistory(prospectId: string) {
       return prospectHistory(db, clientId, prospectId);
     },
@@ -75,20 +79,20 @@ export function clientScope(db: Db, user: SessionUser | null) {
       return emailTotals(db, clientId, range, campaignId);
     },
 
-    phoneTotals(range: Range) {
-      return phoneTotals(db, clientId, range);
+    phoneTotals(range: Range, campaignId?: string) {
+      return phoneTotals(db, clientId, range, campaignId);
     },
 
-    meetingVerdicts(range: Range) {
-      return meetingVerdicts(db, clientId, range);
+    meetingVerdicts(range: Range, campaignId?: string) {
+      return meetingVerdicts(db, clientId, range, campaignId);
     },
 
     monthlyTotals(months: string[], campaignId?: string) {
       return monthlyTotals(db, clientId, months, campaignId);
     },
 
-    callsPerDay(range: Range) {
-      return callsPerDay(db, clientId, range);
+    callsPerDay(range: Range, campaignId?: string) {
+      return callsPerDay(db, clientId, range, campaignId);
     },
 
     campaigns() {

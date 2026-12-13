@@ -5,6 +5,11 @@
 import type { Db } from "./db.ts";
 import { localDate, monthRange, type Range } from "./time.ts";
 
+// Calls, meetings and email requests follow the prospect: they count for a Lemlist campaign when the prospect has
+// email activity in it (same rule as campaignTargets). Parameters: campaign or null, client, campaign.
+const IN_CAMPAIGN = "(? IS NULL OR prospect_id IN (SELECT prospect_id FROM email_events WHERE client_id = ? AND campaign_id = ?))";
+const inCampaign = (clientId: string, campaignId?: string) => [campaignId || null, clientId, campaignId || null];
+
 export interface EmailTotals {
   sent: number;
   opened: number;
@@ -32,7 +37,7 @@ export interface MeetingVerdicts {
  * The client's own verdicts on the meetings held in a period (by meeting date, cancelled ones left out).
  * Unknown attendance is counted as "awaiting", never as a no-show.
  */
-export async function meetingVerdicts(db: Db, clientId: string, range: Range, now: Date = new Date()): Promise<MeetingVerdicts> {
+export async function meetingVerdicts(db: Db, clientId: string, range: Range, campaignId?: string, now: Date = new Date()): Promise<MeetingVerdicts> {
   const to = range.to < now.toISOString() ? range.to : now.toISOString();
   const r = await db
     .prepare(
@@ -42,9 +47,9 @@ export async function meetingVerdicts(db: Db, clientId: string, range: Range, no
               count(CASE WHEN attendance = 'attended' THEN 1 END) AS attended,
               count(CASE WHEN attendance = 'no_show' THEN 1 END) AS noShow,
               count(CASE WHEN qualification IS NULL OR attendance IS NULL THEN 1 END) AS awaiting
-         FROM meetings WHERE client_id = ?1 AND status <> 'cancelled' AND meeting_at >= ?2 AND meeting_at < ?3`,
+         FROM meetings WHERE client_id = ? AND status <> 'cancelled' AND meeting_at >= ? AND meeting_at < ? AND ${IN_CAMPAIGN}`,
     )
-    .bind(clientId, range.from, to)
+    .bind(clientId, range.from, to, ...inCampaign(clientId, campaignId))
     .first<MeetingVerdicts>();
   return { held: r?.held ?? 0, qualified: r?.qualified ?? 0, notQualified: r?.notQualified ?? 0, attended: r?.attended ?? 0, noShow: r?.noShow ?? 0, awaiting: r?.awaiting ?? 0 };
 }
@@ -66,21 +71,22 @@ export async function emailTotals(db: Db, clientId: string, range: Range, campai
 }
 
 /** "RDV pris" counts meetings by the date of the call that booked them; cancelled ones are left out. */
-export async function phoneTotals(db: Db, clientId: string, range: Range): Promise<PhoneTotals> {
+export async function phoneTotals(db: Db, clientId: string, range: Range, campaignId?: string): Promise<PhoneTotals> {
+  const params = [clientId, range.from, range.to, ...inCampaign(clientId, campaignId)];
   const [calls, meetings, requests] = await Promise.all([
     db
-      .prepare("SELECT count(*) AS calls, coalesce(sum(answered), 0) AS answered FROM calls WHERE client_id = ?1 AND called_at >= ?2 AND called_at < ?3")
-      .bind(clientId, range.from, range.to)
+      .prepare(`SELECT count(*) AS calls, coalesce(sum(answered), 0) AS answered FROM calls WHERE client_id = ? AND called_at >= ? AND called_at < ? AND ${IN_CAMPAIGN}`)
+      .bind(...params)
       .first<{ calls: number; answered: number }>(),
     db
       .prepare(
-        "SELECT count(*) AS n FROM meetings WHERE client_id = ?1 AND status <> 'cancelled' AND coalesce(call_at, created_at) >= ?2 AND coalesce(call_at, created_at) < ?3",
+        `SELECT count(*) AS n FROM meetings WHERE client_id = ? AND status <> 'cancelled' AND coalesce(call_at, created_at) >= ? AND coalesce(call_at, created_at) < ? AND ${IN_CAMPAIGN}`,
       )
-      .bind(clientId, range.from, range.to)
+      .bind(...params)
       .first<{ n: number }>(),
     db
-      .prepare("SELECT count(*) AS n FROM follow_ups WHERE client_id = ?1 AND kind = 'email_request' AND created_at >= ?2 AND created_at < ?3")
-      .bind(clientId, range.from, range.to)
+      .prepare(`SELECT count(*) AS n FROM follow_ups WHERE client_id = ? AND kind = 'email_request' AND created_at >= ? AND created_at < ? AND ${IN_CAMPAIGN}`)
+      .bind(...params)
       .first<{ n: number }>(),
   ]);
   return { calls: calls?.calls ?? 0, answered: calls?.answered ?? 0, meetings: meetings?.n ?? 0, emailRequests: requests?.n ?? 0 };
@@ -120,16 +126,16 @@ export async function monthlyTotals(db: Db, clientId: string, months: string[], 
       .bind(...emails.params, clientId, campaignId || null, campaignId || null)
       .all<{ month: string | null } & EmailTotals>(),
     db
-      .prepare(`SELECT ${calls.sql} AS month, count(*) AS calls, coalesce(sum(answered), 0) AS answered FROM calls WHERE client_id = ? GROUP BY month`)
-      .bind(...calls.params, clientId)
+      .prepare(`SELECT ${calls.sql} AS month, count(*) AS calls, coalesce(sum(answered), 0) AS answered FROM calls WHERE client_id = ? AND ${IN_CAMPAIGN} GROUP BY month`)
+      .bind(...calls.params, clientId, ...inCampaign(clientId, campaignId))
       .all<{ month: string | null; calls: number; answered: number }>(),
     db
-      .prepare(`SELECT ${meetings.sql} AS month, count(*) AS meetings FROM meetings WHERE client_id = ? AND status <> 'cancelled' GROUP BY month`)
-      .bind(...meetings.params, clientId)
+      .prepare(`SELECT ${meetings.sql} AS month, count(*) AS meetings FROM meetings WHERE client_id = ? AND status <> 'cancelled' AND ${IN_CAMPAIGN} GROUP BY month`)
+      .bind(...meetings.params, clientId, ...inCampaign(clientId, campaignId))
       .all<{ month: string | null; meetings: number }>(),
     db
-      .prepare(`SELECT ${requests.sql} AS month, count(*) AS emailRequests FROM follow_ups WHERE client_id = ? AND kind = 'email_request' GROUP BY month`)
-      .bind(...requests.params, clientId)
+      .prepare(`SELECT ${requests.sql} AS month, count(*) AS emailRequests FROM follow_ups WHERE client_id = ? AND kind = 'email_request' AND ${IN_CAMPAIGN} GROUP BY month`)
+      .bind(...requests.params, clientId, ...inCampaign(clientId, campaignId))
       .all<{ month: string | null; emailRequests: number }>(),
   ]);
   const find = <T extends { month: string | null }>(rows: T[], ym: string) => rows.find((x) => x.month === ym);
@@ -147,10 +153,10 @@ export async function monthlyTotals(db: Db, clientId: string, months: string[], 
 }
 
 /** Calls per local day in a range: [{ date: "2026-12-01", calls, answered }], every day included. */
-export async function callsPerDay(db: Db, clientId: string, range: Range): Promise<{ date: string; calls: number; answered: number }[]> {
+export async function callsPerDay(db: Db, clientId: string, range: Range, campaignId?: string): Promise<{ date: string; calls: number; answered: number }[]> {
   const { results } = await db
-    .prepare("SELECT called_at, answered FROM calls WHERE client_id = ?1 AND called_at >= ?2 AND called_at < ?3")
-    .bind(clientId, range.from, range.to)
+    .prepare(`SELECT called_at, answered FROM calls WHERE client_id = ? AND called_at >= ? AND called_at < ? AND ${IN_CAMPAIGN}`)
+    .bind(clientId, range.from, range.to, ...inCampaign(clientId, campaignId))
     .all<{ called_at: string; answered: number }>();
   const days = new Map<string, { calls: number; answered: number }>();
   for (let t = new Date(range.from).getTime() + 3_600_000 * 3; t < new Date(range.to).getTime(); t += 86_400_000) {

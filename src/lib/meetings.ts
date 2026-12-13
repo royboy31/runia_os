@@ -101,6 +101,15 @@ export async function getMeeting(db: Db, clientId: string, meetingId: string): P
   return db.prepare(`${MEETING_SELECT} WHERE m.id = ? AND m.client_id = ?`).bind(meetingId, clientId).first<MeetingRow>();
 }
 
+/** Past meetings of a client still waiting for its verdict (qualification or attendance missing). */
+export async function countAwaitingFeedback(db: Db, clientId: string): Promise<number> {
+  const r = await db
+    .prepare("SELECT count(*) AS n FROM meetings WHERE client_id = ? AND status <> 'cancelled' AND meeting_at < ? AND (qualification IS NULL OR attendance IS NULL)")
+    .bind(clientId, nowIso())
+    .first<{ n: number }>();
+  return r?.n ?? 0;
+}
+
 /** The client's verdict on a meeting. "Pas qualifié" needs a reason; attendance can stay unknown. */
 export async function setMeetingFeedback(
   db: Db,
