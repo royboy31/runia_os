@@ -53,7 +53,7 @@ const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`
 
   <div class="section-label">Téléphone{campaign ? ` · ${campaign.name}` : ""} · {frMonth(month)}</div>
   <div class="tiles small four">
-    <div class="tile dark">
+    <div class="tile">
       <div class="label">Appels</div>
       <div class="value">{fmtInt(phone.calls)}</div>
     </div>
@@ -62,12 +62,12 @@ const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`
       <div class="value">{fmtInt(phone.answered)}</div>
       <div class="hint">{pct(phone.answered, phone.calls)} des appels</div>
     </div>
-    <div class="tile accent">
+    <div class="tile dark">
       <div class="label">Rendez-vous pris</div>
       <div class="value">{fmtInt(phone.meetings)}</div>
       <div class="hint">{pct(phone.meetings, phone.answered)} des décrochés</div>
     </div>
-    <div class="tile ink">
+    <div class="tile">
       <div class="label">Demandes de mail</div>
       <div class="value">{fmtInt(phone.emailRequests)}</div>
     </div>
@@ -99,7 +99,7 @@ const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`
 
   <div class="section-label">E-mail{campaign ? ` · ${campaign.name}` : ""} · {frMonth(month)}</div>
   <div class="tiles small four">
-    <div class="tile dark">
+    <div class="tile">
       <div class="label">Envoyés</div>
       <div class="value">{fmtInt(email.sent)}</div>
     </div>
@@ -108,12 +108,12 @@ const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`
       <div class="value">{fmtInt(email.opened)}</div>
       <div class="hint">personnes</div>
     </div>
-    <div class="tile accent">
+    <div class="tile">
       <div class="label">Réponses</div>
       <div class="value">{fmtInt(email.replied)}</div>
       <div class="hint">personnes</div>
     </div>
-    <div class="tile ink">
+    <div class="tile">
       <div class="label">Intéressés</div>
       <div class="value">{fmtInt(email.interested)}</div>
       <div class="hint">personnes</div>

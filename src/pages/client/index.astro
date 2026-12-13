@@ -33,20 +33,20 @@ const sections = [
     title: "Téléphone",
     icon: "phone",
     tiles: [
-      { label: "Appels", value: phone.calls, tone: "dark", hint: "" },
+      { label: "Appels", value: phone.calls, tone: "", hint: "" },
       { label: "Décrochés", value: phone.answered, tone: "", hint: `${pct(phone.answered, phone.calls)} des appels` },
-      { label: "Rendez-vous pris", value: phone.meetings, tone: "accent", hint: `${pct(phone.meetings, phone.answered)} des décrochés` },
-      { label: "Demandes de mail", value: phone.emailRequests, tone: "ink", hint: "" },
+      { label: "Rendez-vous pris", value: phone.meetings, tone: "dark", hint: `${pct(phone.meetings, phone.answered)} des décrochés` },
+      { label: "Demandes de mail", value: phone.emailRequests, tone: "", hint: "" },
     ],
   },
   {
     title: "E-mail",
     icon: "mail",
     tiles: [
-      { label: "Envoyés", value: email.sent, tone: "dark", hint: "" },
+      { label: "Envoyés", value: email.sent, tone: "", hint: "" },
       { label: "Ouverts", value: email.opened, tone: "", hint: "personnes" },
-      { label: "Réponses", value: email.replied, tone: "accent", hint: "personnes" },
-      { label: "Intéressés", value: email.interested, tone: "ink", hint: "personnes" },
+      { label: "Réponses", value: email.replied, tone: "", hint: "personnes" },
+      { label: "Intéressés", value: email.interested, tone: "", hint: "personnes" },
     ],
   },
   {
@@ -63,10 +63,8 @@ const sections = [
 ---
 
 <AppLayout title="Tableau de bord">
-  <div class="card hero">
-    <h1>{client.name}</h1>
-    <p class="sub">Début de mission : <strong>{frDate(client.mission_start_date)}</strong></p>
-  </div>
+  <h1>{client.name}</h1>
+  <p class="sub">Début de mission : {frDate(client.mission_start_date)}</p>
 
   {
     client.status === "archived" && (
@@ -76,13 +74,13 @@ const sections = [
     )
   }
 
-  <div class="card bold">
+  <div class="card">
     <div class="spread" style="margin-bottom:18px">
-      <strong class="pill">Avancement de la mission</strong>
+      <strong>Avancement de la mission</strong>
       {
         currentIndex >= 0 ? (
           <span class="muted">
-            Étape {currentIndex + 1} sur {steps.length} : <strong class="now">{steps[currentIndex].label}</strong>
+            Étape {currentIndex + 1} sur {steps.length} : <strong style="color:var(--ink)">{steps[currentIndex].label}</strong>
           </span>
         ) : (
           doneCount > 0 && <span class="muted">Toutes les étapes sont terminées</span>

@@ -80,7 +80,7 @@ merging `develop` into `main`.
 - `src/lib/*` is plain TypeScript with `.ts` import extensions and no Astro imports, so tests run in
   Node directly. Do not use TypeScript-only runtime syntax there (enums, constructor parameter properties).
 - `src/pages/`: French URLs. `src/styles/global.css`: all styles; brand colours are CSS variables at the top.
-  Look and feel follows Guillaume's reference screens (cream sidebar with icons, outlined tiles in four tones, dark table headers).
+  Client screens have the components of Guillaume's reference screens (menu icons and counter, four phone tiles, current step, table columns), in our own style.
   On the client's Rendez-vous table, qualification and attendance are set in the row (same `setMeetingFeedback` as the meeting page).
 - Campaign filter (Résultats, Cibles): calls, meetings and email requests count for a Lemlist campaign when their prospect has email activity in it.
 
