@@ -156,14 +156,17 @@ SELECT lower(hex(randomblob(16))), m.client_id, m.prospect_id, 'callback', 'flun
 ON CONFLICT (source, external_id) DO UPDATE SET due_date = excluded.due_date, reason = excluded.reason`;
 
 // Calls still waiting in "À attribuer" whose email now matches exactly one client (linked campaigns decide alone).
-const REATTRIBUTE = `
+// INDEXED BY + CROSS JOIN: look up by email first. Left to itself SQLite reads every prospect of every active client
+// for each waiting call, which used up the daily D1 row reads of Workers Free. The "+" is needed too: compared with
+// a TEXT column as is, the index on lower(email) is scanned instead of searched.
+export const REATTRIBUTE = `
 UPDATE calls SET
-  client_id   = (SELECT p.client_id FROM prospects p JOIN clients c ON c.id = p.client_id AND c.status = 'active' WHERE lower(p.email) = calls.contact_email LIMIT 1),
-  prospect_id = (SELECT min(p.id) FROM prospects p JOIN clients c ON c.id = p.client_id AND c.status = 'active' WHERE lower(p.email) = calls.contact_email)
+  client_id   = (SELECT p.client_id FROM prospects p INDEXED BY prospects_email CROSS JOIN clients c ON c.id = p.client_id AND c.status = 'active' WHERE lower(p.email) = +calls.contact_email LIMIT 1),
+  prospect_id = (SELECT min(p.id) FROM prospects p INDEXED BY prospects_email CROSS JOIN clients c ON c.id = p.client_id AND c.status = 'active' WHERE lower(p.email) = +calls.contact_email)
  WHERE source = 'flunter' AND client_id IS NULL AND contact_email IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM flunter_campaigns f WHERE f.id = calls.flunter_campaign_id AND f.client_id IS NOT NULL)
-   AND (SELECT count(DISTINCT p.client_id) FROM prospects p JOIN clients c ON c.id = p.client_id AND c.status = 'active'
-         WHERE lower(p.email) = calls.contact_email) = 1`;
+   AND (SELECT count(DISTINCT p.client_id) FROM prospects p INDEXED BY prospects_email CROSS JOIN clients c ON c.id = p.client_id AND c.status = 'active'
+         WHERE lower(p.email) = +calls.contact_email) = 1`;
 
 const REMAP_SETTERS = `
 UPDATE calls SET setter_user_id = (SELECT st.user_id FROM setters st WHERE st.flunter_user_id = calls.flunter_user_id)

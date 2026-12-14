@@ -46,20 +46,20 @@ w AS (
 
 // People of a linked campaign who are not prospects of the client yet. The id is built from the Flunter
 // contact, so a second run or a contact without email never makes the same person twice.
-const ADD_PROSPECTS = `
+export const ADD_PROSPECTS = `
 WITH ${WAITING}
 INSERT OR IGNORE INTO prospects (id, client_id, source, first_name, email)
 SELECT 'fl-' || w.client_id || '-' || min(w.contact), w.client_id, 'flunter', max(w.name), w.email
   FROM w
- WHERE w.email IS NULL OR NOT EXISTS (SELECT 1 FROM prospects p WHERE p.client_id = w.client_id AND lower(p.email) = w.email)
+ WHERE w.email IS NULL OR NOT EXISTS (SELECT 1 FROM prospects p INDEXED BY prospects_email WHERE p.client_id = w.client_id AND lower(p.email) = +w.email)
  GROUP BY w.client_id, coalesce(w.email, w.contact)`;
 
-const ATTRIBUTE = `
+export const ATTRIBUTE = `
 UPDATE calls SET
   client_id   = f.client_id,
   by_campaign = 1,
   prospect_id = coalesce(
-    (SELECT min(p.id) FROM prospects p WHERE p.client_id = f.client_id AND lower(p.email) = calls.contact_email),
+    (SELECT min(p.id) FROM prospects p INDEXED BY prospects_email WHERE p.client_id = f.client_id AND lower(p.email) = +calls.contact_email),
     (SELECT p.id FROM prospects p WHERE p.id = 'fl-' || f.client_id || '-' || calls.flunter_contact_id))
   FROM flunter_campaigns f JOIN clients c ON c.id = f.client_id AND c.status = 'active'
  WHERE f.id = calls.flunter_campaign_id AND calls.source = 'flunter' AND calls.client_id IS NULL`;

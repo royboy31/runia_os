@@ -6,8 +6,8 @@ import { createTestDb } from "./d1-shim.ts";
 import type { Db } from "../src/lib/db.ts";
 import { createClient, inviteUser } from "../src/lib/admin.ts";
 import { setFlunterKey, setSetterFlunterId } from "../src/lib/flunter.ts";
-import { normalizeCall, syncFlunter } from "../src/lib/flunter-sync.ts";
-import { linkFlunterCampaign, listFlunterCampaigns } from "../src/lib/flunter-campaigns.ts";
+import { normalizeCall, REATTRIBUTE, syncFlunter } from "../src/lib/flunter-sync.ts";
+import { ADD_PROSPECTS, ATTRIBUTE, linkFlunterCampaign, listFlunterCampaigns } from "../src/lib/flunter-campaigns.ts";
 import { attributeCall, confirmMeeting, listToTriage, listUnattributedCalls } from "../src/lib/meetings.ts";
 import { listFollowUps } from "../src/lib/meetings.ts";
 
@@ -283,4 +283,14 @@ test("changing or removing a campaign link takes back only what the link attribu
   await assert.rejects(() => linkFlunterCampaign(db, "nope", a), /introuvable/);
   await db.prepare("UPDATE clients SET status = 'archived' WHERE id = ?").bind(b).run();
   await assert.rejects(() => linkFlunterCampaign(db, "camp", b), /archivé/);
+});
+
+test("matching calls by email looks prospects up by email, never a whole client (D1 daily row reads)", async () => {
+  const { db } = await setup();
+  for (const sql of [REATTRIBUTE, ADD_PROSPECTS, ATTRIBUTE]) {
+    const plan = (await rows(db, `EXPLAIN QUERY PLAN ${sql}`)).map((r) => String((r as { detail: string }).detail));
+    const lookups = plan.filter((d) => d.includes("prospects_email"));
+    assert.ok(lookups.length && lookups.every((d) => d.includes("prospects_email (<expr>=?)")), plan.join("\n"));
+    assert.ok(!plan.some((d) => /prospects_client|SCAN p\b/.test(d)), plan.join("\n"));
+  }
 });
