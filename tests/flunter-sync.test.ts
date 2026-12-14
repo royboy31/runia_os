@@ -294,3 +294,45 @@ test("matching calls by email looks prospects up by email, never a whole client 
     assert.ok(!plan.some((d) => /prospects_client|SCAN p\b/.test(d)), plan.join("\n"));
   }
 });
+
+test("a campaign with exactly a client's name is linked by itself; anything uncertain is not", async () => {
+  const { db, a, b } = await setup();
+  const twin = await createClient(db, { name: "Jumeau" });
+  await createClient(db, { name: "Jumeau" });
+  const camp = (uuid: string, name: string) => ({ campaign: { uuid, name }, createdAt: "2026-12-12T08:00:00Z" });
+  const state = {
+    calls: [
+      call("k1", "new@exemple.test", camp("c1", "  CLIENT  Â ")),
+      call("k2", null, camp("c2", "Client A - test")),
+      call("k3", null, camp("c3", "Jumeau")),
+    ],
+    tasks: [],
+  };
+  const sync = () => syncFlunter(db, ENC, { fetchFn: fakeFlunter(state).fn, now: NOW });
+  const owners = async () => Object.fromEntries((await rows(db, "SELECT external_id AS k, client_id AS c FROM calls")).map((r) => [r.k, r.c]));
+  await sync();
+  assert.deepEqual(await owners(), { k1: a, k2: null, k3: null });
+  assert.equal((await listFlunterCampaigns(db)).find((c) => c.id === "c1")?.by_admin, 0);
+
+  // A client added later is linked at the next sync.
+  state.calls.push(call("k4", null, camp("c4", "Client Neuf")));
+  await sync();
+  const neuf = await createClient(db, { name: "Client Neuf" });
+  await sync();
+  assert.equal((await owners()).k4, neuf);
+
+  // Renamed in Flunter: it may be for someone else now, so nobody keeps or gets the calls until an admin decides.
+  state.calls = [call("k1", "new@exemple.test", camp("c1", "Client B")), call("k5", null, camp("c1", "Client B"))];
+  await sync();
+  await sync();
+  assert.deepEqual([(await owners()).k1, (await owners()).k5], [null, null]);
+
+  // The admin's choice wins over the name, also when it is "no link".
+  await linkFlunterCampaign(db, "c4", "");
+  await linkFlunterCampaign(db, "c3", twin);
+  await linkFlunterCampaign(db, "c1", a);
+  await sync();
+  const o = await owners();
+  assert.deepEqual([o.k1, o.k3, o.k4], [a, twin, null]);
+  assert.ok(!Object.values(o).includes(b));
+});

@@ -212,7 +212,8 @@ const { results: setters } = await env.DB
 
   <h2 id="campagnes">Campagnes Flunter ↔ clients</h2>
   <p class="sub" style="margin-top:-6px">
-    Une campagne Flunter par client. Dès qu'elle est reliée, ses appels en attente et les suivants vont chez ce client, qui les voit dans son espace.
+    Une campagne Flunter par client. <strong>Donne à la campagne exactement le nom du client : elle est reliée toute seule</strong> à la prochaine lecture
+    (toutes les 30 minutes). Sinon, choisis le client ici ; ton choix est toujours gardé. Dès qu'elle est reliée, ses appels en attente et les suivants vont chez ce client, qui les voit dans son espace.
     Si tu changes ou retires le lien, seuls les appels rattachés par ce lien bougent ; les rendez-vous déjà confirmés restent.
   </p>
   {
@@ -231,7 +232,7 @@ const { results: setters } = await env.DB
           <tbody>
             {campaigns.map((c) => (
               <tr>
-                <td><strong>{c.name}</strong></td>
+                <td><strong>{c.name}</strong>{c.client_id && !c.by_admin && <div class="muted" style="font-size:12.5px">Reliée automatiquement (même nom)</div>}</td>
                 <td>{c.calls}</td>
                 <td>{c.waiting}</td>
                 <td style="white-space:nowrap">{c.last_call ? frDateTime(c.last_call) : "—"}</td>

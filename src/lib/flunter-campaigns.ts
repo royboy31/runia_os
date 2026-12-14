@@ -1,6 +1,7 @@
-// Flunter campaign -> client, set by an admin on /admin/flunter. Runia uses one Flunter campaign per
+// Flunter campaign -> client. Linked by itself when the campaign has exactly the name of one active client
+// (autoLinkCampaigns, at each sync), otherwise by an admin on /admin/flunter. Runia uses one Flunter campaign per
 // client, so a linked campaign says with certainty whose call it is, even when the contact's email is
-// missing, unknown in Lemlist or known for several clients. The link is never guessed from the name.
+// missing, unknown in Lemlist or known for several clients. A name that only looks similar is never linked.
 //
 // A linked campaign decides for all its calls that have no client yet. Calls already attributed (by email
 // or by hand) are left alone. Changing or removing a link takes back only the calls it had attributed.
@@ -8,6 +9,7 @@
 import type { Db } from "./db.ts";
 import { nowIso } from "./db.ts";
 import { FlunterError } from "./flunter.ts";
+import { foldText } from "./prospects.ts";
 
 export interface FlunterCampaign {
   id: string;
@@ -15,6 +17,8 @@ export interface FlunterCampaign {
   client_id: string | null;
   client_name: string | null;
   client_status: string | null;
+  /** 1 when an admin chose the link (or no link); 0 when it is automatic. */
+  by_admin: number;
   calls: number;
   waiting: number;
   last_call: string | null;
@@ -23,7 +27,7 @@ export interface FlunterCampaign {
 export async function listFlunterCampaigns(db: Db): Promise<FlunterCampaign[]> {
   const { results } = await db
     .prepare(
-      `SELECT f.id, f.name, f.client_id, c.name AS client_name, c.status AS client_status,
+      `SELECT f.id, f.name, f.client_id, f.by_admin, c.name AS client_name, c.status AS client_status,
               count(k.id) AS calls, count(k.id) - count(k.client_id) AS waiting, max(k.called_at) AS last_call
          FROM flunter_campaigns f
          LEFT JOIN clients c ON c.id = f.client_id
@@ -75,7 +79,7 @@ SELECT lower(hex(randomblob(16))), client_id, prospect_id, 'email_request', 'flu
 export const applyCampaignLinks = (db: Db) => [db.prepare(ADD_PROSPECTS), db.prepare(ATTRIBUTE)];
 
 /** Links a campaign to a client, or removes the link (clientId ""). Returns how many calls it attributes now. */
-export async function linkFlunterCampaign(db: Db, campaignId: string, clientId: string): Promise<number> {
+export async function linkFlunterCampaign(db: Db, campaignId: string, clientId: string, byAdmin = true): Promise<number> {
   const f = await db.prepare("SELECT client_id FROM flunter_campaigns WHERE id = ?").bind(campaignId).first<{ client_id: string | null }>();
   if (!f) throw new FlunterError("Campagne Flunter introuvable.", 0);
   if (clientId && !(await db.prepare("SELECT 1 FROM clients WHERE id = ? AND status = 'active'").bind(clientId).first())) {
@@ -102,11 +106,42 @@ export async function linkFlunterCampaign(db: Db, campaignId: string, clientId: 
     );
   }
   statements.push(
-    db.prepare("UPDATE flunter_campaigns SET client_id = ?, updated_at = ? WHERE id = ?").bind(clientId || null, nowIso(), campaignId),
+    db
+      .prepare("UPDATE flunter_campaigns SET client_id = ?, by_admin = ?, linked_name = name, updated_at = ? WHERE id = ?")
+      .bind(clientId || null, byAdmin ? 1 : 0, nowIso(), campaignId),
     ...applyCampaignLinks(db),
     db.prepare(EMAIL_REQUESTS),
   );
   await db.batch(statements);
   const n = await db.prepare("SELECT count(*) AS n FROM calls WHERE flunter_campaign_id = ? AND by_campaign = 1").bind(campaignId).first<{ n: number }>();
   return n?.n ?? 0;
+}
+
+const sameName = (s: string) => foldText(s).trim().replace(/\s+/g, " ");
+/** Links made per sync run (each one takes several D1 queries; Workers Free limits queries per run). */
+const MAX_AUTO_LINKS = 3;
+
+/**
+ * Links each campaign that no admin decided on to the active client with exactly the same name (case, accents and
+ * extra spaces ignored). Two active clients with that name: no link. A campaign renamed after its automatic link may
+ * now be for someone else: the link is removed and left to an admin. Returns the number of links made.
+ */
+export async function autoLinkCampaigns(db: Db): Promise<number> {
+  const { results: campaigns } = await db
+    .prepare("SELECT id, name, client_id, linked_name FROM flunter_campaigns WHERE by_admin = 0")
+    .all<{ id: string; name: string; client_id: string | null; linked_name: string | null }>();
+  if (!campaigns.length) return 0;
+  const { results: clients } = await db.prepare("SELECT id, name FROM clients WHERE status = 'active'").all<{ id: string; name: string }>();
+  let linked = 0;
+  for (const c of campaigns) {
+    if (c.client_id) {
+      if (sameName(c.name) !== sameName(c.linked_name ?? "")) await linkFlunterCampaign(db, c.id, "");
+      continue;
+    }
+    const matches = clients.filter((x) => sameName(x.name) === sameName(c.name));
+    if (matches.length !== 1 || linked >= MAX_AUTO_LINKS) continue;
+    await linkFlunterCampaign(db, c.id, matches[0].id, false);
+    linked++;
+  }
+  return linked;
 }

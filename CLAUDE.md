@@ -70,7 +70,7 @@ merging `develop` into `main`.
   go to the CRM, so a meeting must come from a call outcome ("success" group) or a setter's confirmation.
 - `src/lib/flunter-sync.ts`: copies calls (date cursor, re-reads the previous day) and open tasks (→ À recontacter) into D1;
   cron at :15 and :45, or "Synchroniser maintenant" on `/admin/flunter`. A call belongs to the client its Flunter
-  campaign is linked to (`src/lib/flunter-campaigns.ts`, set by an admin on `/admin/flunter`, never guessed from the name); without a link, only when its contact's
+  campaign is linked to (`src/lib/flunter-campaigns.ts`, automatic when the campaign has exactly the name of one active client, otherwise set by an admin on `/admin/flunter`, whose choice is never overwritten; never a "similar" name); without a link, only when its contact's
   email is a prospect email of exactly one active client; otherwise "À attribuer" (retried every run). Setters are linked to
   Flunter users by the same email, or by hand. Outcome label with "mail" → Demandes de mail; "success" group → À traiter,
   where the setter adds the meeting date (`confirmMeeting` copies the booking call's date and summary).

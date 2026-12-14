@@ -2,7 +2,7 @@
 // Runs from the cron trigger (src/worker.ts, at :15 and :45) and from the admin's button on /admin/flunter.
 //
 // Attribution first: Flunter has one account for all of Runia, so a call does not say which client it
-// was for. When an admin linked its Flunter campaign to a client (src/lib/flunter-campaigns.ts), the call
+// was for. When its Flunter campaign is linked to a client (same name, or by an admin: src/lib/flunter-campaigns.ts), the call
 // is that client's. Otherwise a call belongs to a client when its contact's email is the email of a prospect of exactly one
 // active client (from Lemlist). No email, no match or several clients: client_id stays NULL and the call
 // waits in "À attribuer". Each run retries those calls, so a call is attributed as soon as the matching
@@ -20,7 +20,7 @@ import type { Db } from "./db.ts";
 import { nowIso } from "./db.ts";
 import { decryptSecret } from "./crypto.ts";
 import { localDate } from "./time.ts";
-import { applyCampaignLinks, EMAIL_REQUESTS } from "./flunter-campaigns.ts";
+import { applyCampaignLinks, autoLinkCampaigns, EMAIL_REQUESTS } from "./flunter-campaigns.ts";
 import { FlunterError, flunterGet, listOf, obj, outcomeGroupKey, outcomeLabels, pagesOf, type Json } from "./flunter.ts";
 
 /** Flunter requests per run (rate limit: 10 in a burst). Each request is one page of up to 1000 calls. */
@@ -265,7 +265,10 @@ export async function syncFlunter(
     r.error = e.message;
   }
 
-  // 3) Finish links made possible since (new Lemlist prospects, new setter links), then email requests.
+  // 3) Link new campaigns named after a client, before any call is attributed below.
+  await autoLinkCampaigns(db);
+
+  // 4) Finish links made possible since (new Lemlist prospects, new setter links), then email requests.
   await db.batch([...applyCampaignLinks(db), db.prepare(REATTRIBUTE), db.prepare(REMAP_SETTERS), db.prepare(EMAIL_REQUESTS)]);
   const counts = await db
     .prepare("SELECT count(client_id) AS attributed, count(*) - count(client_id) AS unattributed FROM calls WHERE source = 'flunter'")
