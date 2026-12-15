@@ -7,7 +7,7 @@ import type { Db } from "../src/lib/db.ts";
 import { createClient, inviteUser } from "../src/lib/admin.ts";
 import { setFlunterKey, setSetterFlunterId } from "../src/lib/flunter.ts";
 import { normalizeCall, REATTRIBUTE, syncFlunter } from "../src/lib/flunter-sync.ts";
-import { ADD_PROSPECTS, ATTRIBUTE, linkFlunterCampaign, listFlunterCampaigns } from "../src/lib/flunter-campaigns.ts";
+import { ADD_PROSPECTS, ATTRIBUTE, linkFlunterCampaign, linkFlunterWorkspace, listFlunterCampaigns, listFlunterWorkspaces } from "../src/lib/flunter-campaigns.ts";
 import { attributeCall, confirmMeeting, listToTriage, listUnattributedCalls } from "../src/lib/meetings.ts";
 import { listFollowUps } from "../src/lib/meetings.ts";
 
@@ -29,7 +29,11 @@ const call = (uuid: string, email: string | null, extra: Call = {}): Call => ({
   ...extra,
 });
 
-function fakeFlunter(state: { calls: Call[]; tasks: Call[]; fail?: boolean }) {
+// Calls and tasks carry a "ws" (workspace uuid) in the fake only; Flunter answers per workspace (workspaceUuid,
+// default workspace when omitted).
+type Ws = { uuid: string; name: string; isDefault: boolean };
+const DEFAULT_WS: Ws = { uuid: "ws-default", name: "Défaut", isDefault: true };
+function fakeFlunter(state: { calls: Call[]; tasks: Call[]; fail?: boolean; workspaces?: Ws[] }) {
   const seen: { method: string; url: URL }[] = [];
   const fn = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
@@ -37,6 +41,9 @@ function fakeFlunter(state: { calls: Call[]; tasks: Call[]; fail?: boolean }) {
     if (state.fail) return new Response("{}", { status: 500 });
     const page = Number(url.searchParams.get("page") ?? 1);
     const limit = Number(url.searchParams.get("limit") ?? 100);
+    const workspaces = state.workspaces ?? [DEFAULT_WS];
+    const wsId = url.searchParams.get("workspaceUuid") ?? workspaces.find((w) => w.isDefault)!.uuid;
+    const inWs = (x: Call) => (x.ws ?? DEFAULT_WS.uuid) === wsId;
     const paged = (all: Call[]) => {
       const results = all.slice((page - 1) * limit, page * limit);
       return Response.json({ data: { results, totalItems: all.length, limitPerPage: limit, totalPages: Math.max(1, Math.ceil(all.length / limit)), currentPage: page } });
@@ -60,12 +67,14 @@ function fakeFlunter(state: { calls: Call[]; tasks: Call[]; fail?: boolean }) {
         });
       case "/v1/users":
         return Response.json({ data: [{ uuid: "fl-user-1", email: "Setter@Runia.test", name: "Setter" }] });
+      case "/v1/workspaces":
+        return Response.json({ data: { results: workspaces, totalItems: workspaces.length, limitPerPage: 100, totalPages: 1, currentPage: 1 } });
       case "/v1/calls": {
         const from = url.searchParams.get("search[dateRange][from]")!;
-        return paged(state.calls.filter((c) => String(c.createdAt).slice(0, 10) >= from));
+        return paged(state.calls.filter((c) => inWs(c) && String(c.createdAt).slice(0, 10) >= from));
       }
       case "/v1/tasks":
-        return paged(state.tasks.filter((t) => url.searchParams.getAll("search[status][]").includes(String(t.status))));
+        return paged(state.tasks.filter((t) => inWs(t) && url.searchParams.getAll("search[status][]").includes(String(t.status))));
     }
     return new Response("{}", { status: 404 });
   }) as typeof fetch;
@@ -137,7 +146,7 @@ test("a call is attributed only when its email belongs to exactly one client", a
   const triage = await listToTriage(db);
   assert.deepEqual(triage.map((t) => [t.email, t.origin, t.outcome]), [["anne@exemple.test", "flunter", "RDV pris"]]);
   // The cursor is today: the next run re-reads from yesterday only.
-  const cursor = (await db.prepare("SELECT cursor FROM flunter_account").first<{ cursor: string }>())!.cursor;
+  const cursor = (await db.prepare("SELECT cursor FROM flunter_workspaces WHERE id = 'ws-default'").first<{ cursor: string }>())!.cursor;
   assert.equal(cursor, "2026-12-12");
   assert.ok(f.seen.some((s) => s.url.searchParams.get("search[dateRange][from]") === "2026-09-13"), "first sync goes 90 days back");
 });
@@ -335,4 +344,82 @@ test("a campaign with exactly a client's name is linked by itself; anything unce
   const o = await owners();
   assert.deepEqual([o.k1, o.k3, o.k4], [a, twin, null]);
   assert.ok(!Object.values(o).includes(b));
+});
+
+const WS = [DEFAULT_WS, { uuid: "ws-a", name: "client a", isDefault: false }, { uuid: "ws-x", name: "MCF FR", isDefault: false }];
+const inWs = (ws: string, extra: Call = {}) => ({ ws, createdAt: "2026-12-12T08:00:00Z", ...extra });
+
+test("every workspace is read, not only the default one", async () => {
+  const { db } = await setup();
+  const state = { calls: [call("k1", null, inWs("ws-default")), call("k2", null, inWs("ws-a")), call("k3", null, inWs("ws-x"))], tasks: [], workspaces: WS };
+  const { fn, seen } = fakeFlunter(state);
+  await syncFlunter(db, ENC, { fetchFn: fn, now: NOW });
+  const stored = await rows(db, "SELECT external_id AS k, flunter_workspace_id AS w FROM calls ORDER BY external_id");
+  assert.deepEqual(stored.map((r) => [r.k, r.w]), [["k1", "ws-default"], ["k2", "ws-a"], ["k3", "ws-x"]]);
+  assert.deepEqual((await listFlunterWorkspaces(db)).map((w) => w.name), ["Défaut", "client a", "MCF FR"], "default first");
+  assert.ok(seen.every((r) => r.method === "GET"), "read only");
+  assert.ok(seen.filter((r) => r.url.pathname === "/v1/calls").every((r) => r.url.searchParams.get("workspaceUuid")), "always says which workspace");
+});
+
+test("a workspace named after a client gives that client all its calls and callbacks", async () => {
+  const { db, a, b } = await setup();
+  const state = {
+    calls: [
+      call("k1", null, inWs("ws-a")), // no email
+      call("k2", "bob@exemple.test", inWs("ws-a")), // B's prospect by email, but in A's workspace
+      call("k3", "bob@exemple.test", inWs("ws-default")), // default workspace: by email as before
+    ],
+    tasks: [{ uuid: "t1", status: 1, title: "Rappeler mardi", scheduledAt: "2026-12-16T09:00:00Z", contact: { uuid: "c-k1", email: null }, ws: "ws-a" }],
+    workspaces: WS,
+  };
+  const sync = () => syncFlunter(db, ENC, { fetchFn: fakeFlunter(state).fn, now: NOW });
+  await sync();
+  await sync(); // the callback finds the prospect made from the linked call
+  const owners = Object.fromEntries((await rows(db, "SELECT external_id AS k, client_id AS c FROM calls")).map((r) => [r.k, r.c]));
+  assert.deepEqual(owners, { k1: a, k2: a, k3: b });
+  const ws = (await listFlunterWorkspaces(db)).find((w) => w.id === "ws-a")!;
+  assert.deepEqual([ws.client_id, ws.by_admin], [a, 0]);
+  assert.equal((await listFlunterWorkspaces(db)).find((w) => w.id === "ws-x")!.client_id, null, "no client of that name");
+  const callbacks = await rows(db, "SELECT client_id, flunter_workspace_id AS w FROM follow_ups WHERE kind = 'callback'");
+  assert.deepEqual(callbacks.map((r) => [r.client_id, r.w]), [[a, "ws-a"]]);
+});
+
+test("a campaign link wins over its workspace's; removing the workspace link takes back only what it gave", async () => {
+  const { db, a, b } = await setup();
+  const state = {
+    calls: [call("k1", null, inWs("ws-x", { campaign: { uuid: "c1", name: "Campagne 1" } })), call("k2", null, inWs("ws-x", { campaign: { uuid: "c2", name: "Campagne 2" } }))],
+    tasks: [{ uuid: "t1", status: 1, title: "Rappel", contact: { uuid: "c-k2", email: null }, ws: "ws-x" }],
+    workspaces: WS,
+  };
+  const sync = () => syncFlunter(db, ENC, { fetchFn: fakeFlunter(state).fn, now: NOW });
+  await sync();
+  assert.equal(await linkFlunterWorkspace(db, "ws-x", a), 2);
+  await linkFlunterCampaign(db, "c1", b);
+  await sync();
+  let owners = Object.fromEntries((await rows(db, "SELECT external_id AS k, client_id AS c FROM calls")).map((r) => [r.k, r.c]));
+  assert.deepEqual(owners, { k1: b, k2: a });
+  assert.equal((await listFlunterCampaigns(db)).find((c) => c.id === "c2")?.workspace_name, "MCF FR");
+  assert.equal((await rows(db, "SELECT 1 FROM follow_ups WHERE kind = 'callback' AND client_id = ?", a)).length, 1);
+
+  await linkFlunterWorkspace(db, "ws-x", "");
+  owners = Object.fromEntries((await rows(db, "SELECT external_id AS k, client_id AS c FROM calls")).map((r) => [r.k, r.c]));
+  assert.deepEqual(owners, { k1: b, k2: null }, "the campaign link stays; the rest waits in À attribuer");
+  assert.equal((await rows(db, "SELECT 1 FROM follow_ups WHERE kind = 'callback'")).length, 0);
+  await sync();
+  assert.equal((await listFlunterWorkspaces(db)).find((w) => w.id === "ws-x")!.by_admin, 1, "the admin's choice is kept");
+});
+
+test("many workspaces are read in turn over several runs within the request budget", async () => {
+  const { db } = await setup();
+  const workspaces = [DEFAULT_WS, ...Array.from({ length: 6 }, (_, i) => ({ uuid: `ws-${i}`, name: `Espace ${i}`, isDefault: false }))];
+  const state = { calls: workspaces.map((w) => call(`k-${w.uuid}`, null, inWs(w.uuid))), tasks: [], workspaces };
+  let runs = 0;
+  for (; runs < 5; runs++) {
+    const { fn, seen } = fakeFlunter(state);
+    const r = (await syncFlunter(db, ENC, { fetchFn: fn, now: NOW, maxRequests: 8 }))!;
+    assert.ok(seen.length <= 8, `run ${runs}: ${seen.length} requests`);
+    if (r.done) break;
+  }
+  assert.ok(runs >= 1 && runs < 5, "needs more than one run, then finishes");
+  assert.equal((await rows(db, "SELECT 1 FROM calls")).length, workspaces.length);
 });

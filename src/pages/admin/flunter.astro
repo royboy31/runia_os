@@ -6,7 +6,7 @@ import { field, frDate } from "../../lib/http.ts";
 import { exploreFlunter, FlunterError, getFlunterAccount, getFlunterKey, importFlunterKey, setFlunterKey, setSetterFlunterId, type FlunterOverview } from "../../lib/flunter.ts";
 import { frDateTime } from "../../lib/time.ts";
 import { syncFlunter } from "../../lib/flunter-sync.ts";
-import { linkFlunterCampaign, listFlunterCampaigns } from "../../lib/flunter-campaigns.ts";
+import { linkFlunterCampaign, linkFlunterWorkspace, listFlunterCampaigns, listFlunterWorkspaces } from "../../lib/flunter-campaigns.ts";
 import { listClients } from "../../lib/admin.ts";
 
 let ok = "";
@@ -38,6 +38,11 @@ if (Astro.request.method === "POST") {
     } else if (field(form, "action") === "setter") {
       await setSetterFlunterId(env.DB, field(form, "user"), field(form, "flunter_id"));
       ok = "Lien enregistré.";
+    } else if (field(form, "action") === "workspace") {
+      const n = await linkFlunterWorkspace(env.DB, field(form, "workspace"), field(form, "client"));
+      ok = field(form, "client")
+        ? `Espace relié : ${n} appel(s) de cet espace rattaché(s) au client.`
+        : "Lien retiré : les appels et rappels qu'il avait rattachés attendent de nouveau dans « À attribuer ».";
     } else if (field(form, "action") === "campaign") {
       const n = await linkFlunterCampaign(env.DB, field(form, "campaign"), field(form, "client"));
       ok = field(form, "client") ? `Campagne reliée : ${n} appel(s) rattaché(s) au client grâce à ce lien.` : "Lien retiré : les appels qu'il avait rattachés attendent de nouveau dans « À attribuer ».";
@@ -49,6 +54,7 @@ if (Astro.request.method === "POST") {
 }
 const account = await getFlunterAccount(env.DB);
 const campaigns = await listFlunterCampaigns(env.DB);
+const workspaces = await listFlunterWorkspaces(env.DB);
 const clients = (await listClients(env.DB)).filter((c) => c.status === "active");
 const stats = await env.DB
   .prepare(
@@ -70,8 +76,8 @@ const { results: setters } = await env.DB
   <p class="sub" style="margin-bottom:8px"><a href="/admin/sante">← Santé</a></p>
   <h1>Flunter</h1>
   <p class="sub">
-    L'outil d'appel des commerciaux. Runia OS le lit seulement (jamais d'écriture), toutes les 30 minutes : les appels, et les rappels encore ouverts
-    (« À recontacter »). Un appel est rattaché au client de sa campagne Flunter quand elle est reliée (ci-dessous) ; sinon, quand l'e-mail du contact est celui d'un prospect Lemlist d'un seul client. Les autres attendent dans
+    L'outil d'appel des commerciaux. Runia OS le lit seulement (jamais d'écriture), toutes les 30 minutes, espace de travail par espace de travail : les appels, et les rappels encore ouverts
+    (« À recontacter »). Un appel est rattaché au client de son espace de travail Flunter (ou de sa campagne) quand il est relié (ci-dessous) ; sinon, quand l'e-mail du contact est celui d'un prospect Lemlist d'un seul client. Les autres attendent dans
     « À attribuer ». Un appel réussi met le prospect dans « À traiter », où le commercial indique la date du rendez-vous (Flunter ne la donne pas).
   </p>
   {ok && <div class="flash ok">{ok}</div>}
@@ -210,9 +216,64 @@ const { results: setters } = await env.DB
     )
   }
 
+  <h2 id="espaces">Espaces de travail Flunter ↔ clients</h2>
+  <p class="sub" style="margin-top:-6px">
+    Un espace de travail Flunter par client : c'est ainsi que Runia sépare ses clients dans Flunter. <strong>Donne à l'espace exactement le nom du client : il est relié tout seul</strong>
+    à la prochaine lecture. Sinon, choisis le client ici ; ton choix est toujours gardé. Tous les appels et rappels de l'espace vont alors chez ce client, sauf ceux d'une campagne reliée à un autre client (ci-dessous).
+    L'espace par défaut n'est relié à personne : ses appels sont rattachés par e-mail.
+  </p>
+  {
+    workspaces.length ? (
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Espace de travail</th>
+              <th>Appels</th>
+              <th>À attribuer</th>
+              <th>Dernier appel</th>
+              <th>Lu jusqu'au bout</th>
+              <th style="min-width:280px">Client</th>
+            </tr>
+          </thead>
+          <tbody>
+            {workspaces.map((w) => (
+              <tr>
+                <td>
+                  <strong>{w.name}</strong>
+                  {w.is_default ? <span class="badge" style="margin-left:6px">Par défaut</span> : null}
+                  {w.client_id && !w.by_admin && <div class="muted" style="font-size:12.5px">Relié automatiquement (même nom)</div>}
+                </td>
+                <td>{w.calls}</td>
+                <td>{w.waiting}</td>
+                <td style="white-space:nowrap">{w.last_call ? frDateTime(w.last_call) : "—"}</td>
+                <td style="white-space:nowrap">{w.last_run_at ? frDateTime(w.last_run_at) : "Pas encore"}</td>
+                <td>
+                  <form method="post" class="inline" style="display:flex;gap:8px;align-items:center">
+                    <input type="hidden" name="action" value="workspace" />
+                    <input type="hidden" name="workspace" value={w.id} />
+                    <select name="client" style="margin:0" aria-label={`Client de l'espace ${w.name}`}>
+                      <option value="">Pas relié</option>
+                      {w.client_id && w.client_status !== "active" && <option value={w.client_id} selected>{w.client_name} (archivé)</option>}
+                      {clients.map((cl) => <option value={cl.id} selected={cl.id === w.client_id}>{cl.name}</option>)}
+                    </select>
+                    <button class="btn small secondary" type="submit">Enregistrer</button>
+                  </form>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : (
+      <div class="card muted">Aucun espace de travail lu pour le moment : ils apparaissent à la prochaine lecture (« Synchroniser maintenant »).</div>
+    )
+  }
+
   <h2 id="campagnes">Campagnes Flunter ↔ clients</h2>
   <p class="sub" style="margin-top:-6px">
-    Une campagne Flunter par client. <strong>Donne à la campagne exactement le nom du client : elle est reliée toute seule</strong> à la prochaine lecture
+    Seulement pour une campagne qui ne suit pas son espace de travail (par exemple dans l'espace par défaut) : le lien d'une campagne passe avant celui de son espace.
+    <strong>Une campagne qui porte exactement le nom d'un client est reliée toute seule</strong> à la prochaine lecture
     (toutes les 30 minutes). Sinon, choisis le client ici ; ton choix est toujours gardé. Dès qu'elle est reliée, ses appels en attente et les suivants vont chez ce client, qui les voit dans son espace.
     Si tu changes ou retires le lien, seuls les appels rattachés par ce lien bougent ; les rendez-vous déjà confirmés restent.
   </p>
@@ -223,6 +284,7 @@ const { results: setters } = await env.DB
           <thead>
             <tr>
               <th>Campagne</th>
+              <th>Espace</th>
               <th>Appels</th>
               <th>À attribuer</th>
               <th>Dernier appel</th>
@@ -233,6 +295,7 @@ const { results: setters } = await env.DB
             {campaigns.map((c) => (
               <tr>
                 <td><strong>{c.name}</strong>{c.client_id && !c.by_admin && <div class="muted" style="font-size:12.5px">Reliée automatiquement (même nom)</div>}</td>
+                <td>{c.workspace_name ?? "—"}</td>
                 <td>{c.calls}</td>
                 <td>{c.waiting}</td>
                 <td style="white-space:nowrap">{c.last_call ? frDateTime(c.last_call) : "—"}</td>

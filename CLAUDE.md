@@ -69,9 +69,14 @@ merging `develop` into `main`.
   API docs: https://api.flunter.com/v1/doc (OpenAPI: /v1/doc.json). No webhooks and **no meetings endpoint**: booked meetings
   go to the CRM, so a meeting must come from a call outcome ("success" group) or a setter's confirmation.
 - `src/lib/flunter-sync.ts`: copies calls (date cursor, re-reads the previous day) and open tasks (→ À recontacter) into D1;
-  cron at :15 and :45, or "Synchroniser maintenant" on `/admin/flunter`. A call belongs to the client its Flunter
-  campaign is linked to (`src/lib/flunter-campaigns.ts`, automatic when the campaign has exactly the name of one active client, otherwise set by an admin on `/admin/flunter`, whose choice is never overwritten; never a "similar" name); without a link, only when its contact's
-  email is a prospect email of exactly one active client; otherwise "À attribuer" (retried every run). Setters are linked to
+  cron at :15 and :45, or "Synchroniser maintenant" on `/admin/flunter`. **Runia uses one Flunter workspace per client**, and the
+  API answers for one workspace at a time (`workspaceUuid`, default workspace when omitted): each run lists the workspaces
+  (`flunter_workspaces`) and reads them in turn, each with its own cursor, least recently finished first, within the request budget.
+  A call belongs to the client its Flunter campaign is linked to, else the client its workspace is linked to
+  (`src/lib/flunter-campaigns.ts`; automatic when the workspace or campaign has exactly the name of one active client, otherwise set
+  by an admin on `/admin/flunter`, whose choice is never overwritten; never a "similar" name); without a link, only when its contact's
+  email is a prospect email of exactly one active client; otherwise "À attribuer" (retried every run). Callbacks of a linked
+  workspace go to its client (`follow_ups.flunter_workspace_id`). Setters are linked to
   Flunter users by the same email, or by hand. Outcome label with "mail" → Demandes de mail; "success" group → À traiter,
   where the setter adds the meeting date (`confirmMeeting` copies the booking call's date and summary).
   `src/lib/privacy.ts` (delete a client or a prospect forever), `src/lib/health.ts` (`/admin/sante`).
@@ -89,8 +94,8 @@ Built: Lemlist sync, all client screens (dashboard with « Cibles » per Lemlist
 prospect history, À recontacter / Demandes de mail with CSV, résultats), setter screens (mes chiffres,
 classement, À traiter, rendez-vous de demain), admin (clients overview, prospects, rendez-vous + billable count,
 classement + goals, À attribuer).
-Flunter sync built (calls, callbacks, email requests; meetings via À traiter). Open with Runia: confirm one Flunter campaign
-per client (the link is built) and where setters record the meeting date. Brevo emails are built but off until the key and sender domain exist
+Flunter sync built (calls, callbacks, email requests; meetings via À traiter), workspace by workspace, one workspace per client
+(Guillaume, 14/12). Open with Runia: where setters record the meeting date. Brevo emails are built but off until the key and sender domain exist
 (links are shown to the admin meanwhile). Everyone can change their password at `/compte`.
 Archived clients keep access to their space (mission over, data stays available); deactivate users to cut access.
 Login attempts are limited (5 per email, 20 per IP, 15 min; `login_failures`). Leaderboard points (`POINTS_PER_MEETING`) are a placeholder until Runia decides.
