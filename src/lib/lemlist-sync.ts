@@ -19,10 +19,12 @@ import { decryptSecret } from "./crypto.ts";
 import {
   ACTIVITY_PAGE_SIZE,
   ACTIVITY_TYPES,
+  CAMPAIGN_PAGE_SIZE,
   fetchActivities,
   fetchCampaigns,
   LemlistError,
   type LemlistActivity,
+  type LemlistCampaign,
 } from "./lemlist.ts";
 
 export const MAX_PAGES_PER_RUN = 10;
@@ -128,8 +130,14 @@ export async function syncLemlistClient(
   let error: string | undefined;
 
   try {
-    const campaigns = await fetchCampaigns(apiKey, fetchFn);
-    requests++;
+    // Every campaign, not only the running ones: the client dashboard shows them all.
+    const campaigns: LemlistCampaign[] = [];
+    for (let offset = 0; requests < max - 1; offset += CAMPAIGN_PAGE_SIZE) {
+      const page = await fetchCampaigns(apiKey, offset, fetchFn);
+      requests++;
+      campaigns.push(...page);
+      if (page.length < CAMPAIGN_PAGE_SIZE) break;
+    }
     await db
       .prepare(UPSERT_CAMPAIGNS)
       .bind(clientId, JSON.stringify(campaigns.map((c) => ({ id: c._id, name: c.name || "Sans nom", status: c.status ?? null }))), nowIso())

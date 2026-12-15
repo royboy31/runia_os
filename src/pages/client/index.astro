@@ -134,7 +134,7 @@ const sections = [
   {
     targets.length > 0 && (
       <>
-        <h2>Cibles <span class="muted" style="font-weight:500">· depuis le début de la mission</span></h2>
+        <h2>Cibles <span class="muted" style="font-weight:500">· toutes les campagnes e-mail, depuis le début de la mission</span></h2>
         <div class="table-wrap">
           <table>
             <thead>
@@ -143,9 +143,12 @@ const sections = [
                 <th>Statut</th>
                 <th>Prospects</th>
                 <th>E-mails envoyés</th>
+                <th>Ouverts</th>
+                <th>Clics</th>
                 <th>Réponses</th>
-                <th>Appels</th>
-                <th>Rendez-vous</th>
+                <th>Intéressés</th>
+                <th>Rebonds</th>
+                <th>Désinscrits</th>
               </tr>
             </thead>
             <tbody>
@@ -161,11 +164,20 @@ const sections = [
                     </td>
                     <td>{fmtInt(t.prospects)}</td>
                     <td>{fmtInt(t.sent)}</td>
-                    <td>{fmtInt(t.replied)}</td>
-                    <td>{fmtInt(t.calls)}</td>
                     <td>
-                      <strong>{fmtInt(t.meetings)}</strong>
+                      {fmtInt(t.opened)} <span class="muted">{pct(t.opened, t.prospects)}</span>
                     </td>
+                    <td>
+                      {fmtInt(t.clicked)} <span class="muted">{pct(t.clicked, t.prospects)}</span>
+                    </td>
+                    <td>
+                      {fmtInt(t.replied)} <span class="muted">{pct(t.replied, t.prospects)}</span>
+                    </td>
+                    <td>
+                      <strong>{fmtInt(t.interested)}</strong>
+                    </td>
+                    <td>{fmtInt(t.bounced)}</td>
+                    <td>{fmtInt(t.unsubscribed)}</td>
                   </tr>
                 );
               })}

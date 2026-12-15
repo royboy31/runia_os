@@ -185,39 +185,51 @@ export interface CampaignTarget {
   name: string;
   status: string | null;
   prospects: number; // distinct people with email activity in this campaign
-  sent: number;
-  replied: number; // distinct prospects
-  calls: number;
-  meetings: number; // not cancelled
+  sent: number; // emails sent
+  // distinct prospects (one person opening 5 times counts once)
+  opened: number;
+  clicked: number;
+  replied: number;
+  interested: number;
+  bounced: number;
+  unsubscribed: number;
 }
 
-const CAMPAIGN_ORDER: Record<string, number> = { running: 0, paused: 1, ended: 2, draft: 3 };
+const CAMPAIGN_ORDER: Record<string, number> = { running: 0, paused: 1, errors: 2, ended: 3, draft: 4, archived: 5 };
 
 /**
- * The client's "cibles" (one per Lemlist campaign), since the start of the mission.
- * A prospect belongs to every campaign it has email activity in; calls and meetings follow the prospect.
+ * The client's "cibles": every Lemlist campaign (running, paused, ended, draft...), with its full email
+ * numbers since the start of the mission. Lemlist books no meetings: meetings come from Flunter calls,
+ * so they are not counted per Lemlist campaign here.
  */
 export async function campaignTargets(db: Db, clientId: string): Promise<CampaignTarget[]> {
   const { results } = await db
     .prepare(
-      `WITH members AS (
-         SELECT DISTINCT campaign_id, prospect_id FROM email_events
-          WHERE client_id = ?1 AND campaign_id IS NOT NULL AND prospect_id IS NOT NULL
+      `WITH stats AS (
+         SELECT campaign_id,
+                count(DISTINCT prospect_id) AS prospects,
+                count(CASE WHEN type = 'sent' THEN 1 END) AS sent,
+                count(DISTINCT CASE WHEN type = 'opened' THEN prospect_id END) AS opened,
+                count(DISTINCT CASE WHEN type = 'clicked' THEN prospect_id END) AS clicked,
+                count(DISTINCT CASE WHEN type = 'replied' THEN prospect_id END) AS replied,
+                count(DISTINCT CASE WHEN type = 'interested' THEN prospect_id END) AS interested,
+                count(DISTINCT CASE WHEN type = 'bounced' THEN prospect_id END) AS bounced,
+                count(DISTINCT CASE WHEN type = 'unsubscribed' THEN prospect_id END) AS unsubscribed
+           FROM email_events
+          WHERE client_id = ?1 AND campaign_id IS NOT NULL
+          GROUP BY campaign_id
        )
        SELECT k.id, k.name, k.status,
-              (SELECT count(*) FROM members m WHERE m.campaign_id = k.id) AS prospects,
-              (SELECT count(*) FROM email_events x WHERE x.client_id = ?1 AND x.campaign_id = k.id AND x.type = 'sent') AS sent,
-              (SELECT count(DISTINCT x.prospect_id) FROM email_events x WHERE x.client_id = ?1 AND x.campaign_id = k.id AND x.type = 'replied') AS replied,
-              (SELECT count(*) FROM calls c JOIN members m ON m.prospect_id = c.prospect_id AND m.campaign_id = k.id WHERE c.client_id = ?1) AS calls,
-              (SELECT count(*) FROM meetings t JOIN members m ON m.prospect_id = t.prospect_id AND m.campaign_id = k.id
-                WHERE t.client_id = ?1 AND t.status <> 'cancelled') AS meetings
-         FROM lemlist_campaigns k
+              coalesce(s.prospects, 0) AS prospects, coalesce(s.sent, 0) AS sent, coalesce(s.opened, 0) AS opened,
+              coalesce(s.clicked, 0) AS clicked, coalesce(s.replied, 0) AS replied, coalesce(s.interested, 0) AS interested,
+              coalesce(s.bounced, 0) AS bounced, coalesce(s.unsubscribed, 0) AS unsubscribed
+         FROM lemlist_campaigns k LEFT JOIN stats s ON s.campaign_id = k.id
         WHERE k.client_id = ?1`,
     )
     .bind(clientId)
     .all<CampaignTarget>();
   return results.sort(
-    (a, b) => (CAMPAIGN_ORDER[a.status ?? ""] ?? 4) - (CAMPAIGN_ORDER[b.status ?? ""] ?? 4) || a.name.localeCompare(b.name, "fr"),
+    (a, b) => (CAMPAIGN_ORDER[a.status ?? ""] ?? 6) - (CAMPAIGN_ORDER[b.status ?? ""] ?? 6) || a.name.localeCompare(b.name, "fr"),
   );
 }
 
@@ -226,6 +238,8 @@ export const CAMPAIGN_STATUS: Record<string, { text: string; badge: string }> = 
   paused: { text: "En pause", badge: "warn" },
   ended: { text: "Terminée", badge: "" },
   draft: { text: "En préparation", badge: "" },
+  errors: { text: "En erreur", badge: "danger" },
+  archived: { text: "Archivée", badge: "" },
 };
 
 export const pct =(part: number, total: number) => (total ? `${Math.round((part / total) * 100)} %` : "—");

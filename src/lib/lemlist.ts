@@ -44,8 +44,15 @@ export interface LemlistCampaign {
   status?: string;
 }
 
-export async function fetchCampaigns(key: string, fetchFn: typeof fetch = fetch): Promise<LemlistCampaign[]> {
-  const body = await lemlistGet<LemlistCampaign[] | { campaigns: LemlistCampaign[] }>(key, "/campaigns?limit=100", fetchFn);
+export const CAMPAIGN_PAGE_SIZE = 100;
+
+/** One page of the account's campaigns, whatever their status (running, paused, ended, draft...). */
+export async function fetchCampaigns(key: string, offset = 0, fetchFn: typeof fetch = fetch): Promise<LemlistCampaign[]> {
+  const body = await lemlistGet<LemlistCampaign[] | { campaigns: LemlistCampaign[] }>(
+    key,
+    `/campaigns?limit=${CAMPAIGN_PAGE_SIZE}&offset=${offset}`,
+    fetchFn,
+  );
   return Array.isArray(body) ? body : body.campaigns ?? [];
 }
 

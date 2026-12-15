@@ -155,7 +155,6 @@ test("the campaign filter applies to calls, meetings and verdicts, and B's campa
   const total = await A.phoneTotals(all);
   for (const t of await A.campaignTargets()) {
     const phone = await A.phoneTotals(all, t.id);
-    assert.deepEqual([phone.calls, phone.meetings], [t.calls, t.meetings], "same numbers as Cibles");
     assert.ok(phone.calls > 0 && phone.calls < total.calls);
     const inRange = await A.phoneTotals(recent, t.id);
     assert.equal((await A.callsPerDay(recent, t.id)).reduce((s, d) => s + d.calls, 0), inRange.calls);
@@ -179,22 +178,32 @@ test("campaigns() returns only the user's own Lemlist campaigns", async () => {
   for (const c of await B.campaigns()) assert.ok(!mine.some((m) => m.id === c.id));
 });
 
-test("campaignTargets() counts only the user's own campaigns, emails, calls and meetings", async () => {
+test("campaignTargets() lists every own campaign with its own email numbers only", async () => {
   const { db, a, A, B } = await setup();
   const mine = await A.campaignTargets();
   assert.equal(mine.length, 2);
   const theirs = await B.campaignTargets();
   assert.ok(theirs.length > 0);
+  for (const t of theirs) assert.ok(!mine.some((m) => m.id === t.id));
   const ownSent = (await db.prepare("SELECT count(*) AS n FROM email_events WHERE client_id = ? AND type = 'sent' AND campaign_id IS NOT NULL").bind(a).first<{ n: number }>())!.n;
   assert.equal(mine.reduce((s, c) => s + c.sent, 0), ownSent);
-  // Every call and meeting counted for A belongs to A: a campaign never counts more than A has.
-  const ownCalls = (await db.prepare("SELECT count(*) AS n FROM calls WHERE client_id = ?").bind(a).first<{ n: number }>())!.n;
-  const ownMeetings = (await db.prepare("SELECT count(*) AS n FROM meetings WHERE client_id = ? AND status <> 'cancelled'").bind(a).first<{ n: number }>())!.n;
+  const ownProspects = (await db.prepare("SELECT count(*) AS n FROM prospects WHERE client_id = ?").bind(a).first<{ n: number }>())!.n;
   for (const c of mine) {
-    assert.ok(c.calls <= ownCalls && c.meetings <= ownMeetings);
-    assert.ok(c.prospects > 0);
+    assert.ok(c.prospects > 0 && c.prospects <= ownProspects);
+    for (const k of ["opened", "clicked", "replied", "interested", "bounced", "unsubscribed"] as const) assert.ok(c[k] <= c.prospects, k);
   }
   assert.equal(mine[0].status, "running", "running campaigns come first");
+});
+
+test("campaignTargets() keeps ended and archived campaigns, even with no email activity", async () => {
+  const { db, a, A } = await setup();
+  await db
+    .prepare("INSERT INTO lemlist_campaigns (client_id, id, name, status, updated_at) VALUES (?1, 'old-1', 'Ancienne', 'ended', ?2), (?1, 'old-2', 'Archivée', 'archived', ?2)")
+    .bind(a, new Date().toISOString())
+    .run();
+  const mine = await A.campaignTargets();
+  assert.equal(mine.length, 4);
+  assert.deepEqual(mine.slice(-2).map((c) => [c.id, c.sent]), [["old-1", 0], ["old-2", 0]]);
 });
 
 test("prospects(), prospectCounts() and prospect(id) never show another client's prospects", async () => {

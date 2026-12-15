@@ -96,6 +96,24 @@ test("first sync reads the whole feed over several runs, then only new activity"
   assert.ok(log.every((l) => l.startsWith("GET ")), "read only");
 });
 
+test("every campaign is read, page by page, whatever its status", async () => {
+  const db = createTestDb();
+  const clientId = await createClient(db, { name: "Client Test" });
+  const statuses = ["running", "paused", "ended", "draft", "archived"];
+  const all = Array.from({ length: 130 }, (_, i) => ({ _id: `c${i}`, name: `Campagne ${i}`, status: statuses[i % statuses.length] }));
+  const fetchFn = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/campaigns") {
+      const offset = Number(url.searchParams.get("offset"));
+      return Response.json(all.slice(offset, offset + Number(url.searchParams.get("limit"))));
+    }
+    return Response.json([]);
+  }) as typeof fetch;
+  await syncLemlistClient(db, clientId, "k", { fetchFn });
+  assert.equal(await count(db, "SELECT count(*) AS n FROM lemlist_campaigns WHERE client_id = ?", clientId), 130);
+  assert.equal(await count(db, "SELECT count(DISTINCT status) AS n FROM lemlist_campaigns WHERE client_id = ?", clientId), 5);
+});
+
 test("a key refused by Lemlist is recorded, not thrown", async () => {
   const db = createTestDb();
   const clientId = await createClient(db, { name: "Client Test" });
