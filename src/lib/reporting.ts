@@ -184,50 +184,64 @@ export interface CampaignTarget {
   id: string;
   name: string;
   status: string | null;
-  prospects: number; // distinct people with email activity in this campaign
+  /** true = Lemlist's own numbers (its "Performance" page); false = counted from the synced activity until then. */
+  fromLemlist: boolean;
+  leads: number; // leads in the campaign, contacted or not
+  contacted: number; // leads reached at least once
   sent: number; // emails sent
-  // distinct prospects (one person opening 5 times counts once)
+  // leads (one person opening 5 times counts once)
   opened: number;
-  clicked: number;
+  interacted: number; // clicked or replied
   replied: number;
   interested: number;
-  bounced: number;
+  notInterested: number;
   unsubscribed: number;
+  bounced: number; // emails
 }
 
 const CAMPAIGN_ORDER: Record<string, number> = { running: 0, paused: 1, errors: 2, ended: 3, draft: 4, archived: 5 };
 
 /**
- * The client's "cibles": every Lemlist campaign (running, paused, ended, draft...), with its full email
- * numbers since the start of the mission. Lemlist books no meetings: meetings come from Flunter calls,
- * so they are not counted per Lemlist campaign here.
+ * The client's "cibles": every Lemlist campaign (running, paused, ended, draft...), since its start.
+ * Figures are Lemlist's own once its stats were read (lemlist-sync step 3), so they match what Lemlist shows,
+ * leads not contacted yet included. Lemlist books no meetings: meetings come from Flunter calls only.
  */
 export async function campaignTargets(db: Db, clientId: string): Promise<CampaignTarget[]> {
   const { results } = await db
     .prepare(
-      `WITH stats AS (
+      `WITH ev AS (
          SELECT campaign_id,
-                count(DISTINCT prospect_id) AS prospects,
+                count(DISTINCT prospect_id) AS people,
                 count(CASE WHEN type = 'sent' THEN 1 END) AS sent,
+                count(DISTINCT CASE WHEN type = 'sent' THEN prospect_id END) AS contacted,
                 count(DISTINCT CASE WHEN type = 'opened' THEN prospect_id END) AS opened,
-                count(DISTINCT CASE WHEN type = 'clicked' THEN prospect_id END) AS clicked,
+                count(DISTINCT CASE WHEN type IN ('clicked', 'replied') THEN prospect_id END) AS interacted,
                 count(DISTINCT CASE WHEN type = 'replied' THEN prospect_id END) AS replied,
                 count(DISTINCT CASE WHEN type = 'interested' THEN prospect_id END) AS interested,
-                count(DISTINCT CASE WHEN type = 'bounced' THEN prospect_id END) AS bounced,
-                count(DISTINCT CASE WHEN type = 'unsubscribed' THEN prospect_id END) AS unsubscribed
+                count(DISTINCT CASE WHEN type = 'not_interested' THEN prospect_id END) AS not_interested,
+                count(DISTINCT CASE WHEN type = 'unsubscribed' THEN prospect_id END) AS unsubscribed,
+                count(CASE WHEN type = 'bounced' THEN 1 END) AS bounced
            FROM email_events
           WHERE client_id = ?1 AND campaign_id IS NOT NULL
           GROUP BY campaign_id
        )
-       SELECT k.id, k.name, k.status,
-              coalesce(s.prospects, 0) AS prospects, coalesce(s.sent, 0) AS sent, coalesce(s.opened, 0) AS opened,
-              coalesce(s.clicked, 0) AS clicked, coalesce(s.replied, 0) AS replied, coalesce(s.interested, 0) AS interested,
-              coalesce(s.bounced, 0) AS bounced, coalesce(s.unsubscribed, 0) AS unsubscribed
-         FROM lemlist_campaigns k LEFT JOIN stats s ON s.campaign_id = k.id
+       SELECT k.id, k.name, k.status, k.leads_total IS NOT NULL AS fromLemlist,
+              coalesce(k.leads_total, e.people, 0) AS leads,
+              coalesce(k.leads_reached, e.contacted, 0) AS contacted,
+              coalesce(k.messages_sent, e.sent, 0) AS sent,
+              coalesce(k.leads_opened, e.opened, 0) AS opened,
+              coalesce(k.leads_interacted, e.interacted, 0) AS interacted,
+              coalesce(k.leads_answered, e.replied, 0) AS replied,
+              coalesce(k.leads_interested, e.interested, 0) AS interested,
+              coalesce(k.leads_not_interested, e.not_interested, 0) AS notInterested,
+              coalesce(k.leads_unsubscribed, e.unsubscribed, 0) AS unsubscribed,
+              coalesce(k.messages_bounced, e.bounced, 0) AS bounced
+         FROM lemlist_campaigns k LEFT JOIN ev e ON e.campaign_id = k.id
         WHERE k.client_id = ?1`,
     )
     .bind(clientId)
-    .all<CampaignTarget>();
+    .all<CampaignTarget & { fromLemlist: number | boolean }>();
+  for (const r of results) r.fromLemlist = Boolean(r.fromLemlist);
   return results.sort(
     (a, b) => (CAMPAIGN_ORDER[a.status ?? ""] ?? 6) - (CAMPAIGN_ORDER[b.status ?? ""] ?? 6) || a.name.localeCompare(b.name, "fr"),
   );
@@ -243,3 +257,7 @@ export const CAMPAIGN_STATUS: Record<string, { text: string; badge: string }> = 
 };
 
 export const pct =(part: number, total: number) => (total ? `${Math.round((part / total) * 100)} %` : "—");
+
+/** One decimal, French style, like Lemlist's own rates: 79 / 176 -> "44,9 %". */
+export const pct1 = (part: number, total: number) =>
+  total ? `${(Math.round((part / total) * 1000) / 10).toLocaleString("fr-BE", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %` : "—";

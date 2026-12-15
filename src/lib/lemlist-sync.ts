@@ -22,12 +22,17 @@ import {
   CAMPAIGN_PAGE_SIZE,
   fetchActivities,
   fetchCampaigns,
+  fetchCampaignStats,
   LemlistError,
   type LemlistActivity,
   type LemlistCampaign,
+  type LemlistCampaignStats,
 } from "./lemlist.ts";
 
 export const MAX_PAGES_PER_RUN = 10;
+// Lemlist's own campaign numbers: one request per campaign, least recently read first, shared by all clients
+// in one cron run. 10 pages + 20 stats stay under the 50 subrequests of Workers Free.
+export const MAX_STATS_PER_RUN = 20;
 
 export interface SyncState {
   watermark: string | null;
@@ -39,6 +44,7 @@ export interface SyncState {
 
 export interface ClientSyncResult {
   requests: number;
+  statsRequests: number;
   stored: number;
   backfillDone: boolean;
   error?: string;
@@ -47,6 +53,27 @@ export interface ClientSyncResult {
 export async function getSyncState(db: Db, clientId: string): Promise<SyncState | null> {
   return db.prepare("SELECT watermark, backfill_offset, last_run_at, last_ok_at, last_error FROM lemlist_sync WHERE client_id = ?").bind(clientId).first<SyncState>();
 }
+
+const STATS_COLUMNS = [
+  "leads_total",
+  "leads_reached",
+  "leads_opened",
+  "leads_interacted",
+  "leads_answered",
+  "leads_interested",
+  "leads_not_interested",
+  "leads_unsubscribed",
+  "messages_sent",
+  "messages_bounced",
+] as const satisfies readonly (keyof LemlistCampaignStats)[];
+
+// One statement for all the campaigns read in a run. A campaign Lemlist could not give stats for gets stats_at
+// only (its numbers stay as they were), so it moves to the back of the queue.
+const UPDATE_STATS = `
+UPDATE lemlist_campaigns SET
+  ${STATS_COLUMNS.map((c) => `${c} = coalesce((SELECT json_extract(value, '$.${c}') FROM json_each(?2) WHERE json_extract(value, '$.id') = lemlist_campaigns.id), ${c})`).join(",\n  ")},
+  stats_at = ?3
+WHERE client_id = ?1 AND id IN (SELECT json_extract(value, '$.id') FROM json_each(?2))`;
 
 const UPSERT_CAMPAIGNS = `
 INSERT INTO lemlist_campaigns (client_id, id, name, status, updated_at)
@@ -117,10 +144,12 @@ export async function syncLemlistClient(
   db: Db,
   clientId: string,
   apiKey: string,
-  opts: { fetchFn?: typeof fetch; maxRequests?: number } = {},
+  opts: { fetchFn?: typeof fetch; maxRequests?: number; maxStats?: number } = {},
 ): Promise<ClientSyncResult> {
   const fetchFn = opts.fetchFn ?? fetch;
   const max = opts.maxRequests ?? MAX_PAGES_PER_RUN;
+  const maxStats = opts.maxStats ?? MAX_STATS_PER_RUN;
+  let statsRequests = 0;
   const state = await getSyncState(db, clientId);
   let watermark = state?.watermark ?? null;
   let backfill = state?.backfill_offset ?? null;
@@ -170,6 +199,27 @@ export async function syncLemlistClient(
       stored += await storeActivities(db, clientId, page);
       backfill = page.length < ACTIVITY_PAGE_SIZE ? null : backfill + ACTIVITY_PAGE_SIZE;
     }
+
+    // 3) Lemlist's own numbers per campaign, the least recently read first.
+    const { results: due } = await db
+      .prepare("SELECT id FROM lemlist_campaigns WHERE client_id = ? ORDER BY stats_at IS NOT NULL, stats_at LIMIT ?")
+      .bind(clientId, maxStats)
+      .all<{ id: string }>();
+    const read: ({ id: string } & Partial<LemlistCampaignStats>)[] = [];
+    try {
+      for (const { id } of due) {
+        statsRequests++;
+        try {
+          read.push({ id, ...(await fetchCampaignStats(apiKey, id, fetchFn)) });
+        } catch (e) {
+          // A campaign Lemlist refuses (deleted, 404...) must not block the others; a refused key or the rate limit does.
+          if (!(e instanceof LemlistError) || [0, 401, 403, 429].includes(e.status)) throw e;
+          read.push({ id });
+        }
+      }
+    } finally {
+      if (read.length) await db.prepare(UPDATE_STATS).bind(clientId, JSON.stringify(read), nowIso()).run();
+    }
   } catch (e) {
     if (!(e instanceof LemlistError)) throw e;
     error = e.message;
@@ -184,12 +234,13 @@ export async function syncLemlistClient(
     )
     .bind(clientId, watermark, backfill, now, error ? null : now, error ?? null)
     .run();
-  return { requests, stored, backfillDone: backfill === null, error };
+  return { requests, statsRequests, stored, backfillDone: backfill === null, error };
 }
 
 /** Syncs every active client that has a Lemlist key, least recently synced first, within one budget. */
-export async function syncAllLemlist(db: Db, encKey: string, opts: { fetchFn?: typeof fetch; maxRequests?: number } = {}) {
+export async function syncAllLemlist(db: Db, encKey: string, opts: { fetchFn?: typeof fetch; maxRequests?: number; maxStats?: number } = {}) {
   let budget = opts.maxRequests ?? MAX_PAGES_PER_RUN;
+  let statsBudget = opts.maxStats ?? MAX_STATS_PER_RUN;
   const { results } = await db
     .prepare(
       `SELECT c.id, c.lemlist_key_enc FROM clients c LEFT JOIN lemlist_sync s ON s.client_id = c.id
@@ -201,8 +252,13 @@ export async function syncAllLemlist(db: Db, encKey: string, opts: { fetchFn?: t
   for (const c of results) {
     if (budget < 2) break;
     const key = await decryptSecret(encKey, c.lemlist_key_enc);
-    const r = await syncLemlistClient(db, c.id, key, { fetchFn: opts.fetchFn, maxRequests: Math.min(budget, MAX_PAGES_PER_RUN) });
+    const r = await syncLemlistClient(db, c.id, key, {
+      fetchFn: opts.fetchFn,
+      maxRequests: Math.min(budget, MAX_PAGES_PER_RUN),
+      maxStats: statsBudget,
+    });
     budget -= r.requests;
+    statsBudget -= r.statsRequests;
     out[c.id] = r;
   }
   return out;

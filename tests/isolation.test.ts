@@ -189,8 +189,9 @@ test("campaignTargets() lists every own campaign with its own email numbers only
   assert.equal(mine.reduce((s, c) => s + c.sent, 0), ownSent);
   const ownProspects = (await db.prepare("SELECT count(*) AS n FROM prospects WHERE client_id = ?").bind(a).first<{ n: number }>())!.n;
   for (const c of mine) {
-    assert.ok(c.prospects > 0 && c.prospects <= ownProspects);
-    for (const k of ["opened", "clicked", "replied", "interested", "bounced", "unsubscribed"] as const) assert.ok(c[k] <= c.prospects, k);
+    assert.equal(c.fromLemlist, false, "no Lemlist stats read yet: counted from the activity");
+    assert.ok(c.leads > 0 && c.leads <= ownProspects);
+    for (const k of ["contacted", "opened", "interacted", "replied", "interested", "notInterested", "unsubscribed"] as const) assert.ok(c[k] <= c.leads, k);
   }
   assert.equal(mine[0].status, "running", "running campaigns come first");
 });
@@ -204,6 +205,22 @@ test("campaignTargets() keeps ended and archived campaigns, even with no email a
   const mine = await A.campaignTargets();
   assert.equal(mine.length, 4);
   assert.deepEqual(mine.slice(-2).map((c) => [c.id, c.sent]), [["old-1", 0], ["old-2", 0]]);
+});
+
+test("campaignTargets() shows Lemlist's own numbers once read, leads not contacted yet included", async () => {
+  const { db, a, A } = await setup();
+  const [first] = await A.campaignTargets();
+  await db
+    .prepare(
+      `UPDATE lemlist_campaigns SET leads_total = 238, leads_reached = 0, leads_opened = 0, leads_interacted = 0, leads_answered = 0,
+         leads_interested = 0, leads_not_interested = 0, leads_unsubscribed = 0, messages_sent = 0, messages_bounced = 0, stats_at = ?3
+       WHERE client_id = ?1 AND id = ?2`,
+    )
+    .bind(a, first.id, new Date().toISOString())
+    .run();
+  const t = (await A.campaignTargets()).find((c) => c.id === first.id)!;
+  assert.equal(t.fromLemlist, true);
+  assert.deepEqual([t.leads, t.contacted, t.sent, t.opened], [238, 0, 0, 0]);
 });
 
 test("prospects(), prospectCounts() and prospect(id) never show another client's prospects", async () => {

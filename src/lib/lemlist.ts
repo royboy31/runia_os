@@ -56,6 +56,53 @@ export async function fetchCampaigns(key: string, offset = 0, fetchFn: typeof fe
   return Array.isArray(body) ? body : body.campaigns ?? [];
 }
 
+/** Lemlist's own numbers for one campaign, as its "Performance" page shows them. */
+export interface LemlistCampaignStats {
+  leads_total: number;
+  leads_reached: number;
+  leads_opened: number;
+  leads_interacted: number;
+  leads_answered: number;
+  leads_interested: number;
+  leads_not_interested: number;
+  leads_unsubscribed: number;
+  messages_sent: number;
+  messages_bounced: number;
+}
+
+const STATS_FIELDS: Record<keyof LemlistCampaignStats, string> = {
+  leads_total: "nbLeads",
+  leads_reached: "nbLeadsReached",
+  leads_opened: "nbLeadsOpened",
+  leads_interacted: "nbLeadsInteracted",
+  leads_answered: "nbLeadsAnswered",
+  leads_interested: "nbLeadsInterested",
+  leads_not_interested: "nbLeadsNotInterested",
+  leads_unsubscribed: "nbLeadsUnsubscribed",
+  messages_sent: "messagesSent",
+  messages_bounced: "messagesBounced",
+};
+
+/** Since this date: "the whole life of the campaign" (Lemlist requires a period). */
+export const STATS_FROM = "2020-01-01T00:00:00.000Z";
+
+/** GET /api/v2/campaigns/{id}/stats over the whole life of the campaign. */
+export async function fetchCampaignStats(
+  key: string,
+  campaignId: string,
+  fetchFn: typeof fetch = fetch,
+  now: Date = new Date(),
+): Promise<LemlistCampaignStats> {
+  const q = new URLSearchParams({ startDate: STATS_FROM, endDate: now.toISOString() });
+  const body = await lemlistGet<Record<string, unknown>>(key, `/v2/campaigns/${encodeURIComponent(campaignId)}/stats?${q}`, fetchFn);
+  const out = {} as LemlistCampaignStats;
+  for (const [k, field] of Object.entries(STATS_FIELDS) as [keyof LemlistCampaignStats, string][]) {
+    const v = Number(body?.[field]);
+    out[k] = Number.isFinite(v) && v >= 0 ? Math.round(v) : 0;
+  }
+  return out;
+}
+
 /** The fields of a Lemlist activity that Runia OS reads. Everything else is ignored. */
 export interface LemlistActivity {
   _id: string;

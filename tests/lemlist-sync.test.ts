@@ -40,6 +40,13 @@ function fakeLemlist(feed: () => LemlistActivity[], log: string[] = []): typeof 
         { _id: "camp-2", name: "Campagne France", status: "paused" },
       ]);
     }
+    if (url.pathname.startsWith("/api/v2/campaigns/") && url.pathname.endsWith("/stats")) {
+      if (!url.searchParams.get("startDate") || !url.searchParams.get("endDate")) return new Response("{}", { status: 400 });
+      const id = url.pathname.split("/")[4];
+      if (id === "camp-2") return new Response("{}", { status: 404 });
+      return Response.json({ nbLeads: 176, nbLeadsLaunched: 175, nbLeadsReached: 174, nbLeadsOpened: 79, nbLeadsInteracted: 39,
+        nbLeadsAnswered: 11, nbLeadsInterested: 11, nbLeadsNotInterested: 33, nbLeadsUnsubscribed: 2, messagesSent: 446, messagesBounced: 3 });
+    }
     if (url.pathname === "/api/activities") {
       const offset = Number(url.searchParams.get("offset"));
       const limit = Number(url.searchParams.get("limit"));
@@ -90,7 +97,7 @@ test("first sync reads the whole feed over several runs, then only new activity"
 
   // Steady state: one campaigns call + one page.
   log.length = 0;
-  r = await syncLemlistClient(db, clientId, "k", { fetchFn });
+  r = await syncLemlistClient(db, clientId, "k", { fetchFn, maxStats: 0 });
   assert.equal(r.requests, 2);
   assert.equal(r.stored, 0);
   assert.ok(log.every((l) => l.startsWith("GET ")), "read only");
@@ -112,6 +119,26 @@ test("every campaign is read, page by page, whatever its status", async () => {
   await syncLemlistClient(db, clientId, "k", { fetchFn });
   assert.equal(await count(db, "SELECT count(*) AS n FROM lemlist_campaigns WHERE client_id = ?", clientId), 130);
   assert.equal(await count(db, "SELECT count(DISTINCT status) AS n FROM lemlist_campaigns WHERE client_id = ?", clientId), 5);
+});
+
+test("Lemlist's own campaign numbers are read, and a campaign Lemlist refuses does not block the others", async () => {
+  const db = createTestDb();
+  const clientId = await createClient(db, { name: "Client Test" });
+  const log: string[] = [];
+  const r = await syncLemlistClient(db, clientId, "k", { fetchFn: fakeLemlist(() => [], log) });
+  assert.equal(r.error, undefined);
+  assert.equal(r.statsRequests, 2);
+  const rows = (
+    await db.prepare("SELECT id, leads_total, leads_opened, messages_sent, stats_at FROM lemlist_campaigns WHERE client_id = ? ORDER BY id").bind(clientId).all<{
+      id: string; leads_total: number | null; leads_opened: number | null; messages_sent: number | null; stats_at: string | null;
+    }>()
+  ).results;
+  assert.deepEqual(rows.map((x) => [x.id, x.leads_total, x.leads_opened, x.messages_sent]), [["camp-1", 176, 79, 446], ["camp-2", null, null, null]]);
+  assert.ok(rows.every((x) => x.stats_at), "both moved to the back of the queue");
+  assert.ok(log.every((l) => l.startsWith("GET ")), "read only");
+  // Next run reads the least recently read first, within its budget.
+  const r2 = await syncLemlistClient(db, clientId, "k", { fetchFn: fakeLemlist(() => []), maxStats: 1 });
+  assert.equal(r2.statsRequests, 1);
 });
 
 test("a key refused by Lemlist is recorded, not thrown", async () => {

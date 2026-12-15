@@ -8,7 +8,7 @@ import { frDate } from "../../lib/http.ts";
 import { currentMonth, frDateTime, frMonth, monthRange } from "../../lib/time.ts";
 import { prospectName } from "../../lib/meetings.ts";
 import { fmtInt } from "../../lib/labels.ts";
-import { CAMPAIGN_STATUS, pct } from "../../lib/reporting.ts";
+import { CAMPAIGN_STATUS, pct, pct1 } from "../../lib/reporting.ts";
 
 const scope = clientScope(env.DB, Astro.locals.user);
 const client = await scope.client();
@@ -141,14 +141,16 @@ const sections = [
               <tr>
                 <th>Cible</th>
                 <th>Statut</th>
-                <th>Prospects</th>
+                <th>Leads</th>
+                <th>Contactés</th>
                 <th>E-mails envoyés</th>
                 <th>Ouverts</th>
-                <th>Clics</th>
+                <th>Interactions</th>
                 <th>Réponses</th>
                 <th>Intéressés</th>
-                <th>Rebonds</th>
+                <th>Pas intéressés</th>
                 <th>Désinscrits</th>
+                <th>Rebonds</th>
               </tr>
             </thead>
             <tbody>
@@ -162,22 +164,26 @@ const sections = [
                     <td>
                       <span class={`badge ${st.badge}`}>{st.text}</span>
                     </td>
-                    <td>{fmtInt(t.prospects)}</td>
+                    <td>{fmtInt(t.leads)}</td>
+                    <td>
+                      {fmtInt(t.contacted)} <span class="muted">{pct1(t.contacted, t.leads)}</span>
+                    </td>
                     <td>{fmtInt(t.sent)}</td>
                     <td>
-                      {fmtInt(t.opened)} <span class="muted">{pct(t.opened, t.prospects)}</span>
+                      {fmtInt(t.opened)} <span class="muted">{pct1(t.opened, t.leads)}</span>
                     </td>
                     <td>
-                      {fmtInt(t.clicked)} <span class="muted">{pct(t.clicked, t.prospects)}</span>
+                      {fmtInt(t.interacted)} <span class="muted">{pct1(t.interacted, t.leads)}</span>
                     </td>
                     <td>
-                      {fmtInt(t.replied)} <span class="muted">{pct(t.replied, t.prospects)}</span>
+                      {fmtInt(t.replied)} <span class="muted">{pct1(t.replied, t.leads)}</span>
                     </td>
                     <td>
-                      <strong>{fmtInt(t.interested)}</strong>
+                      <strong>{fmtInt(t.interested)}</strong> <span class="muted">{pct1(t.interested, t.leads)}</span>
                     </td>
-                    <td>{fmtInt(t.bounced)}</td>
+                    <td>{fmtInt(t.notInterested)}</td>
                     <td>{fmtInt(t.unsubscribed)}</td>
+                    <td>{fmtInt(t.bounced)}</td>
                   </tr>
                 );
               })}
