@@ -207,6 +207,27 @@ export async function linkFlunterWorkspace(db: Db, workspaceId: string, clientId
   return n?.n ?? 0;
 }
 
+/**
+ * Sets the one workspace of a client (admin client page); workspaceId "" removes it. Never takes a workspace from another
+ * client and never the shared default one: both stay a deliberate choice on /admin/flunter. Returns how many calls the link attributes.
+ */
+export async function setClientWorkspace(db: Db, clientId: string, workspaceId: string): Promise<number> {
+  const { results: current } = await db.prepare("SELECT id FROM flunter_workspaces WHERE client_id = ?").bind(clientId).all<{ id: string }>();
+  if (workspaceId) {
+    const w = await db
+      .prepare("SELECT client_id, is_default FROM flunter_workspaces WHERE id = ?")
+      .bind(workspaceId)
+      .first<{ client_id: string | null; is_default: number }>();
+    if (!w) throw new FlunterError("Espace de travail Flunter introuvable.", 0);
+    if (w.client_id && w.client_id !== clientId) throw new FlunterError("Cet espace est déjà relié à un autre client. Retire d'abord ce lien sur la page Flunter.", 0);
+    if (w.is_default && w.client_id !== clientId) throw new FlunterError("L'espace par défaut est partagé : il se relie seulement sur la page Flunter.", 0);
+  }
+  // The new link first: if it is refused, the current one is still there.
+  const n = workspaceId ? await linkFlunterWorkspace(db, workspaceId, clientId) : 0;
+  for (const c of current) if (c.id !== workspaceId) await linkFlunterWorkspace(db, c.id, "");
+  return n;
+}
+
 const sameName = (s: string) => foldText(s).trim().replace(/\s+/g, " ");
 /** Links made per sync run (each one takes several D1 queries; Workers Free limits queries per run). */
 const MAX_AUTO_LINKS = 3;

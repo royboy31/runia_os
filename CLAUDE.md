@@ -74,7 +74,7 @@ merging `develop` into `main`.
   (`flunter_workspaces`) and reads them in turn, each with its own cursor, least recently finished first, within the request budget.
   A call belongs to the client its Flunter campaign is linked to, else the client its workspace is linked to
   (`src/lib/flunter-campaigns.ts`; automatic when the workspace or campaign has exactly the name of one active client, otherwise set
-  by an admin on `/admin/flunter`, whose choice is never overwritten; never a "similar" name); without a link, only when its contact's
+  by an admin on `/admin/flunter` or, for the workspace, on the client's page, whose choice is never overwritten; never a "similar" name); without a link, only when its contact's
   email is a prospect email of exactly one active client; otherwise "À attribuer" (retried every run). Callbacks of a linked
   workspace go to its client (`follow_ups.flunter_workspace_id`). Setters are linked to
   Flunter users by the same email, or by hand. Outcome label with "mail" (never a voicemail) → Demandes de mail; "success" group → À traiter,

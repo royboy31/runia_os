@@ -19,6 +19,8 @@ import {
 } from "../../../lib/admin.ts";
 import { field, frDate } from "../../../lib/http.ts";
 import { lemlistSummary, syncClientNow } from "../../../lib/lemlist-sync.ts";
+import { listFlunterWorkspaces, setClientWorkspace } from "../../../lib/flunter-campaigns.ts";
+import { FlunterError } from "../../../lib/flunter.ts";
 import { clearDemo, seedDemo } from "../../../lib/demo.ts";
 import { deleteClientForever } from "../../../lib/privacy.ts";
 import { frDateTime } from "../../../lib/time.ts";
@@ -51,6 +53,11 @@ if (Astro.request.method === "POST") {
       if (!r) throw new AdminError("Ajoute d'abord une clé Lemlist.");
       if (r.error) throw new AdminError(r.error);
       ok = `Synchronisation faite : ${r.stored} nouvelle(s) activité(s).${r.backfillDone ? "" : " L'historique n'est pas encore complet : relance ou attends le prochain passage automatique (toutes les 30 minutes)."}`;
+    } else if (action === "workspace") {
+      const n = await setClientWorkspace(env.DB, id, field(form, "workspace"));
+      ok = field(form, "workspace")
+        ? `Espace Flunter relié : ${n} appel(s) de cet espace rattaché(s) à ce client.`
+        : "Aucun espace Flunter relié : les appels et rappels que le lien avait rattachés attendent de nouveau dans « À attribuer ».";
     } else if (action === "demo" && isPreview) {
       const d = await seedDemo(env.DB, id);
       ok = `Données de démo créées : ${d.prospects} prospects, ${d.meetings} rendez-vous, ${d.calls} appels, ${d.emailEvents} activités e-mail, ${d.followUps} contacts à suivre.`;
@@ -81,7 +88,7 @@ if (Astro.request.method === "POST") {
       await setUserActive(env.DB, me.id, field(form, "user"), field(form, "active") === "1");
     }
   } catch (e) {
-    if (!(e instanceof AdminError)) throw e;
+    if (!(e instanceof AdminError || e instanceof FlunterError)) throw e;
     error = e.message;
   }
   client = (await getClient(env.DB, id))!;
@@ -89,6 +96,8 @@ if (Astro.request.method === "POST") {
 
 const steps = await listMissionSteps(env.DB, id);
 const lemlist = await lemlistSummary(env.DB, id);
+const workspaces = await listFlunterWorkspaces(env.DB);
+const linkedWorkspaces = workspaces.filter((w) => w.client_id === id);
 const demoCount = (await env.DB.prepare("SELECT count(*) AS n FROM prospects WHERE client_id = ? AND source = 'demo'").bind(id).first<{ n: number }>())?.n ?? 0;
 const users = await listUsers(env.DB, { clientId: id });
 ---
@@ -266,6 +275,52 @@ const users = await listUsers(env.DB, { clientId: id });
       </>
     )
   }
+
+  <h2 id="flunter">Espace de travail Flunter</h2>
+  <div class="card">
+    <p class="sub" style="margin-bottom:12px">
+      Les appels et les rappels de cet espace vont chez {client.name}. Un espace qui a exactement le nom du client est relié tout seul.
+      Runia OS ne fait que lire Flunter. <a href="/admin/flunter#espaces">Tous les espaces</a>
+    </p>
+    {
+      linkedWorkspaces.map((w) => (
+        <p style="margin:0 0 12px">
+          <span class="badge ok">Relié</span> <strong>{w.name}</strong>
+          <span class="muted">
+            {" "}· {w.calls} appel(s){w.last_call && <>, le dernier le {frDateTime(w.last_call)}</>}
+            {w.last_run_at ? <> · lu le {frDateTime(w.last_run_at)}</> : " · pas encore lu"}
+            {!w.by_admin && " · relié automatiquement (même nom)"}
+          </span>
+        </p>
+      ))
+    }
+    {
+      !workspaces.length ? (
+        <p class="muted" style="margin:0">Aucun espace lu pour le moment : ils apparaissent après la première lecture de Flunter.</p>
+      ) : client.status !== "active" ? (
+        <p class="muted" style="margin:0">Client archivé : réactive-le pour changer son espace.</p>
+      ) : linkedWorkspaces.length > 1 ? (
+        <p class="muted" style="margin:0">Plusieurs espaces sont reliés à ce client : modifie-les sur la page Flunter.</p>
+      ) : (
+        <form method="post">
+          <input type="hidden" name="action" value="workspace" />
+          <label for="workspace">Espace de travail</label>
+          <select id="workspace" name="workspace">
+            <option value="">Pas relié</option>
+            {workspaces
+              .filter((w) => !w.is_default || w.client_id === id)
+              .map((w) => (
+                <option value={w.id} selected={w.client_id === id} disabled={!!w.client_id && w.client_id !== id}>
+                  {w.name}
+                  {w.client_id && w.client_id !== id ? ` (relié à ${w.client_name})` : ""}
+                </option>
+              ))}
+          </select>
+          <button class="btn" type="submit">Enregistrer</button>
+        </form>
+      )
+    }
+  </div>
 
   {
     isPreview && (

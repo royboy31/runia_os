@@ -7,7 +7,7 @@ import type { Db } from "../src/lib/db.ts";
 import { createClient, inviteUser } from "../src/lib/admin.ts";
 import { setFlunterKey, setSetterFlunterId } from "../src/lib/flunter.ts";
 import { normalizeCall, REATTRIBUTE, syncFlunter } from "../src/lib/flunter-sync.ts";
-import { ADD_PROSPECTS, ATTRIBUTE, linkFlunterCampaign, linkFlunterWorkspace, listFlunterCampaigns, listFlunterWorkspaces } from "../src/lib/flunter-campaigns.ts";
+import { ADD_PROSPECTS, ATTRIBUTE, linkFlunterCampaign, linkFlunterWorkspace, listFlunterCampaigns, listFlunterWorkspaces, setClientWorkspace } from "../src/lib/flunter-campaigns.ts";
 import { attributeCall, confirmMeeting, listToTriage, listUnattributedCalls } from "../src/lib/meetings.ts";
 import { listFollowUps } from "../src/lib/meetings.ts";
 
@@ -420,6 +420,32 @@ test("a campaign link wins over its workspace's; removing the workspace link tak
   assert.equal((await rows(db, "SELECT 1 FROM follow_ups WHERE kind = 'callback'")).length, 0);
   await sync();
   assert.equal((await listFlunterWorkspaces(db)).find((w) => w.id === "ws-x")!.by_admin, 1, "the admin's choice is kept");
+});
+
+test("a client's workspace set on its page: one per client, never taken from another, never the default one", async () => {
+  const { db, a, b } = await setup();
+  const state = { calls: [call("k1", null, inWs("ws-a")), call("k2", null, inWs("ws-x"))], tasks: [], workspaces: WS };
+  await syncFlunter(db, ENC, { fetchFn: fakeFlunter(state).fn, now: NOW });
+  const links = async () => Object.fromEntries((await listFlunterWorkspaces(db)).map((w) => [w.id, w.client_id]));
+  const owner = async (id: string) => (await rows(db, "SELECT client_id FROM calls WHERE external_id = ?", id))[0].client_id;
+  for (const w of await listFlunterWorkspaces(db)) await linkFlunterWorkspace(db, w.id, "");
+
+  assert.equal(await setClientWorkspace(db, a, "ws-a"), 1);
+  assert.equal(await owner("k1"), a);
+  await assert.rejects(setClientWorkspace(db, b, "ws-a"), /autre client/);
+  await assert.rejects(setClientWorkspace(db, b, "ws-default"), /par défaut/);
+  await assert.rejects(setClientWorkspace(db, b, "nope"), /introuvable/);
+  assert.equal((await links())["ws-a"], a, "refused changes leave the link alone");
+
+  // Another workspace replaces the first one, whose calls wait again.
+  await setClientWorkspace(db, a, "ws-x");
+  assert.equal((await links())["ws-a"], null);
+  assert.equal((await links())["ws-x"], a);
+  assert.deepEqual([await owner("k1"), await owner("k2")], [null, a]);
+
+  await setClientWorkspace(db, a, "");
+  assert.ok(Object.values(await links()).every((c) => c === null));
+  assert.equal(await owner("k2"), null);
 });
 
 test("many workspaces are read in turn over several runs within the request budget", async () => {
