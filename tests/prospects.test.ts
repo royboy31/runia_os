@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createTestDb } from "./d1-shim.ts";
 import { createClient } from "../src/lib/admin.ts";
 import { seedDemo } from "../src/lib/demo.ts";
-import { getProspect, listProspects, prospectCounts, prospectStatus, PROSPECTS_PER_PAGE } from "../src/lib/prospects.ts";
+import { getProspect, listProspects, listProspectsAllClients, prospectCounts, prospectCountsAllClients, prospectStatus, PROSPECTS_PER_PAGE } from "../src/lib/prospects.ts";
 
 async function setup() {
   const db = createTestDb();
@@ -81,5 +81,40 @@ test("search ignores accents and case on both sides", async () => {
   const plain = name.normalize("NFD").replace(/[̀-ͯ]/g, "");
   for (const q of [name, name.toUpperCase(), plain.toLowerCase(), plain.toUpperCase()]) {
     assert.ok((await listProspects(db, a, { search: q })).rows.some((p) => p.id === id), q);
+  }
+});
+
+test("every client in one list (admin): same numbers as client by client, each row with its client", async () => {
+  const { db, a } = await setup();
+  const b = await createClient(db, { name: "Client B" });
+  await seedDemo(db, b);
+  const all: Awaited<ReturnType<typeof listProspectsAllClients>>["rows"] = [];
+  for (let page = 1; page <= 3; page++) all.push(...(await listProspectsAllClients(db, { page })).rows);
+  assert.equal((await listProspectsAllClients(db)).total, 128);
+  assert.equal(new Set(all.map((p) => p.id)).size, 128);
+  for (const [id, name] of [[a, "Client A"], [b, "Client B"]]) {
+    const own = [...(await listProspects(db, id, { page: 1 })).rows, ...(await listProspects(db, id, { page: 2 })).rows];
+    const same = all.filter((p) => p.client_id === id);
+    assert.equal(same.length, 64);
+    assert.ok(same.every((p) => p.client_name === name));
+    const byId = new Map(same.map((p) => [p.id, p]));
+    for (const p of own) assert.deepEqual({ ...byId.get(p.id) }, { ...p });
+  }
+  const [ca, cb, counts] = [await prospectCounts(db, a), await prospectCounts(db, b), await prospectCountsAllClients(db)];
+  for (const k of Object.keys(counts) as (keyof typeof counts)[]) assert.equal(counts[k], ca[k] + cb[k], k);
+  // Filters and search still work over every client.
+  const rdv = await listProspectsAllClients(db, { filter: "rdv" });
+  assert.equal(rdv.total, counts.rdv);
+  assert.ok(rdv.rows.every((p) => p.meetings > 0));
+  const one = all.find((p) => p.email)!;
+  assert.ok((await listProspectsAllClients(db, { search: one.email! })).rows.some((p) => p.id === one.id));
+});
+
+test("a missing client id is an error, never every client", async () => {
+  const { db } = await setup();
+  for (const none of ["", null, undefined] as never[]) {
+    await assert.rejects(async () => listProspects(db, none));
+    await assert.rejects(async () => prospectCounts(db, none));
+    await assert.rejects(async () => getProspect(db, none, "x"));
   }
 });

@@ -17,12 +17,15 @@ interface Props {
   page: number;
   campaigns: { id: string; name: string }[];
   detailPath: string; // e.g. "/client/prospects/"
-  extraParams?: Record<string, string>; // kept in every link (admin: client)
+  // Admin only: shows a client dropdown (clientId "" = every client) and, for every client, a Client column.
+  clients?: { id: string; name: string }[];
+  clientId?: string;
 }
-const { rows, total, counts, filter, search, campaignId, page, campaigns, detailPath, extraParams = {} } = Astro.props;
+const { rows, total, counts, filter, search, campaignId, page, campaigns, detailPath, clients, clientId = "" } = Astro.props;
+const showClient = !!clients && !clientId;
 const pages = Math.max(1, Math.ceil(total / PROSPECTS_PER_PAGE));
 const link = (change: Record<string, string | number>) => {
-  const p = new URLSearchParams({ ...extraParams, statut: filter, q: search, campagne: campaignId, page: String(page) });
+  const p = new URLSearchParams({ client: clients ? clientId : "", statut: filter, q: search, campagne: campaignId, page: String(page) });
   for (const [k, v] of Object.entries(change)) p.set(k, String(v));
   for (const [k, v] of [...p.entries()]) if (!v || (k === "page" && v === "1") || (k === "statut" && v === "tous")) p.delete(k);
   const s = p.toString();
@@ -33,12 +36,26 @@ const yesNo = (n: number) => (n > 0 ? `✓ ${n > 1 ? `×${n}` : ""}` : "—");
 
 <div class="toolbar card" style="padding:14px 16px">
   <form method="get">
-    {Object.entries(extraParams).map(([k, v]) => <input type="hidden" name={k} value={v} />)}
     <input type="hidden" name="statut" value={filter} />
     <div>
       <label for="q">Rechercher</label>
       <input id="q" name="q" value={search} placeholder="Nom, entreprise, e-mail…" maxlength="100" />
     </div>
+    {
+      clients && (
+        <div>
+          <label for="client">Client</label>
+          <select id="client" name="client">
+            <option value="">Tous les clients</option>
+            {clients.map((c) => (
+              <option value={c.id} selected={c.id === clientId}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )
+    }
     {
       campaigns.length > 0 && (
         <div>
@@ -75,6 +92,7 @@ const yesNo = (n: number) => (n > 0 ? `✓ ${n > 1 ? `×${n}` : ""}` : "—");
         <thead>
           <tr>
             <th>Contact</th>
+            {showClient && <th>Client</th>}
             <th>Entreprise</th>
             <th title="E-mails envoyés">E-mails</th>
             <th>Ouvert</th>
@@ -95,6 +113,13 @@ const yesNo = (n: number) => (n > 0 ? `✓ ${n > 1 ? `×${n}` : ""}` : "—");
                   </a>
                   {p.job_title && <div class="muted" style="font-size:12.5px">{p.job_title}</div>}
                 </td>
+                {showClient && (
+                  <td>
+                    <a href={link({ client: p.client_id, page: 1 })} title={`Voir seulement ${p.client_name}`}>
+                      {p.client_name}
+                    </a>
+                  </td>
+                )}
                 <td>
                   {p.company ?? "—"}
                   {p.campaign && <div class="muted" style="font-size:12.5px">{p.campaign}</div>}
