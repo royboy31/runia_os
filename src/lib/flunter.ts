@@ -158,9 +158,25 @@ export function pagesOf(v: unknown): number | null {
 }
 const str = (v: unknown) => (v == null ? "" : String(v));
 
+/** French names of Flunter's built-in outcomes (seen in Runia's account, 17/12). */
+const BUILT_IN_OUTCOME_FR: Record<string, string> = {
+  MEETING_BOOKED: "Rendez-vous pris",
+  CALL_BACK_LATER: "Rappeler plus tard",
+  SEND_MAIL_INFO: "Envoyer des infos par mail",
+  NOT_INTERESTED: "Pas intéressé",
+  ALREADY_EQUIPPED: "Déjà équipé",
+  HANG_UP: "A raccroché",
+  NO_ANSWER: "Pas de réponse",
+  WENT_TO_VOICEMAIL: "Messagerie vocale",
+  BAD_NUMBER: "Mauvais numéro",
+  WRONG_PERSON: "Mauvaise personne",
+  LEFT_COMPANY: "A quitté l'entreprise",
+  TO_FILL: "À compléter",
+};
+
 /**
- * Outcome labels from the organization settings: value -> label. Built-in outcomes come as translation
- * keys ("outcome.not_interested"); those get the French name of their group instead.
+ * Outcome labels from the organization settings: value -> label. Built-in outcomes come as translation keys
+ * ("enum.call.outcome.NOT_INTERESTED"): those get their French name, or the name of their group when unknown.
  */
 export function outcomeLabels(prefsRes: unknown): Map<number, string> {
   const prefs = obj(obj(prefsRes).data);
@@ -172,7 +188,8 @@ export function outcomeLabels(prefsRes: unknown): Map<number, string> {
     const label = str(obj(o).label).trim();
     const g = outcomeGroupKey(v);
     const fallback = g ? OUTCOME_GROUP_FR[g][0].toUpperCase() + OUTCOME_GROUP_FR[g].slice(1) : "";
-    out.set(v, label && !/^outcome\./.test(label) ? label.slice(0, 120) : fallback || label);
+    const key = /^(?:\w+\.)*outcome\.(\w+)$/i.exec(label)?.[1].toUpperCase();
+    out.set(v, label && !key ? label.slice(0, 120) : (key && BUILT_IN_OUTCOME_FR[key]) || fallback || label);
   }
   return out;
 }

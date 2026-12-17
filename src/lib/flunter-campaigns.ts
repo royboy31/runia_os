@@ -117,11 +117,13 @@ UPDATE calls SET
  WHERE x.call_id = calls.id`;
 
 // "Demandes de mail": attributed calls whose outcome label mentions an email. Dated by the call.
+// A voicemail is not an email request: calls that reached nobody are left out whatever their label.
 export const EMAIL_REQUESTS = `
 INSERT OR IGNORE INTO follow_ups (id, client_id, prospect_id, kind, source, external_id, reason, created_at)
 SELECT lower(hex(randomblob(16))), client_id, prospect_id, 'email_request', 'flunter', 'call:' || external_id, outcome, called_at
   FROM calls
- WHERE source = 'flunter' AND client_id IS NOT NULL AND prospect_id IS NOT NULL AND lower(coalesce(outcome, '')) LIKE '%mail%'`;
+ WHERE source = 'flunter' AND client_id IS NOT NULL AND prospect_id IS NOT NULL AND lower(coalesce(outcome, '')) LIKE '%mail%'
+   AND coalesce(outcome_group, '') <> 'unreachable' AND lower(outcome) NOT LIKE '%voicemail%'`;
 
 /** Gives the waiting calls of linked workspaces and campaigns to their client. Run before the email match. */
 export const applyCampaignLinks = (db: Db) => [db.prepare(ADD_PROSPECTS), db.prepare(ATTRIBUTE)];

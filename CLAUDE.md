@@ -77,7 +77,7 @@ merging `develop` into `main`.
   by an admin on `/admin/flunter`, whose choice is never overwritten; never a "similar" name); without a link, only when its contact's
   email is a prospect email of exactly one active client; otherwise "À attribuer" (retried every run). Callbacks of a linked
   workspace go to its client (`follow_ups.flunter_workspace_id`). Setters are linked to
-  Flunter users by the same email, or by hand. Outcome label with "mail" → Demandes de mail; "success" group → À traiter,
+  Flunter users by the same email, or by hand. Outcome label with "mail" (never a voicemail) → Demandes de mail; "success" group → À traiter,
   where the setter adds the meeting date (`confirmMeeting` copies the booking call's date and summary).
   `src/lib/privacy.ts` (delete a client or a prospect forever), `src/lib/health.ts` (`/admin/sante`).
 - `src/worker.ts`: Worker entry (Astro's `fetch` + the cron `scheduled` handler: the 15-minute cron alternates Lemlist (:00, :30) and

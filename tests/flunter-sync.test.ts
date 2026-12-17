@@ -62,6 +62,10 @@ function fakeFlunter(state: { calls: Call[]; tasks: Call[]; fail?: boolean; work
               "26": { label: "Envoyer un mail", value: 26, enabled: true, custom: true },
               "33": { label: "outcome.not_interested", value: 33, enabled: true, custom: false },
               "40": { label: "Messagerie", value: 40, enabled: true, custom: true },
+              "4": { label: "enum.call.outcome.SEND_MAIL_INFO", value: 4, enabled: true, custom: false },
+              "9": { label: "enum.call.outcome.WENT_TO_VOICEMAIL", value: 9, enabled: true, custom: false },
+              "41": { label: "Voicemail", value: 41, enabled: true, custom: true },
+              "34": { label: "enum.call.outcome.SOMETHING_NEW", value: 34, enabled: true, custom: false },
             },
           },
         });
@@ -131,7 +135,7 @@ test("a call is attributed only when its email belongs to exactly one client", a
   assert.equal(byId.k1.outcome, "RDV pris");
   assert.equal(byId.k1.outcome_group, "success");
   assert.equal(byId.k1.summary, "Veut un nouveau site.");
-  assert.equal(byId.k3.outcome, "Refus", "built-in outcome keys get the group name");
+  assert.equal(byId.k3.outcome, "Pas intéressé", "built-in outcome keys get their French name");
   assert.equal(byId.k1.answered, 1);
   assert.equal(byId.k5.answered, 0);
 
@@ -151,6 +155,15 @@ test("a call is attributed only when its email belongs to exactly one client", a
   assert.ok(f.seen.some((s) => s.url.searchParams.get("search[dateRange][from]") === "2026-09-13"), "first sync goes 90 days back");
 });
 
+test("a voicemail is not an email request; built-in outcome codes are shown in French", async () => {
+  const { db, a } = await setup();
+  const calls = [4, 9, 41, 34].map((o) => call(`o${o}`, "anne@exemple.test", { callOutcome: o }));
+  await syncFlunter(db, ENC, { fetchFn: fakeFlunter({ calls, tasks: [] }).fn, now: NOW });
+  const labels = Object.fromEntries((await rows(db, "SELECT external_id, outcome FROM calls")).map((c) => [c.external_id, c.outcome]));
+  assert.deepEqual(labels, { o4: "Envoyer des infos par mail", o9: "Messagerie vocale", o41: "Voicemail", o34: "Refus" });
+  assert.deepEqual((await listFollowUps(db, a, "email_request")).map((x) => x.reason), ["Envoyer des infos par mail"]);
+});
+
 test("re-running stores each call once and never undoes an admin's attribution", async () => {
   const { db, a, b } = await setup();
   const state = { calls: [call("k1", "anne@exemple.test", { createdAt: "2026-12-12T08:00:00Z" }), call("k3", "both@exemple.test", { createdAt: "2026-12-12T08:00:00Z" })], tasks: [] };
@@ -165,7 +178,7 @@ test("re-running stores each call once and never undoes an admin's attribution",
   const all = await rows(db, "SELECT external_id, client_id, outcome FROM calls WHERE source = 'flunter' ORDER BY external_id");
   assert.deepEqual(all, [
     { external_id: "k1", client_id: a, outcome: "RDV pris" },
-    { external_id: "k3", client_id: b, outcome: "Refus" },
+    { external_id: "k3", client_id: b, outcome: "Pas intéressé" },
   ]);
 });
 
