@@ -94,11 +94,11 @@ const yesNo = (n: number) => (n > 0 ? `✓ ${n > 1 ? `×${n}` : ""}` : "—");
             <th>Contact</th>
             {showClient && <th>Client</th>}
             <th>Entreprise</th>
-            <th title="E-mails envoyés">E-mails</th>
+            <th class="nowrap" title="E-mails envoyés">E-mails</th>
             <th>Ouvert</th>
             <th>Réponse</th>
             <th>Appels</th>
-            <th>Dernier contact</th>
+            <th class="nowrap">Dernier contact</th>
             <th>Statut</th>
           </tr>
         </thead>
@@ -114,7 +114,7 @@ const yesNo = (n: number) => (n > 0 ? `✓ ${n > 1 ? `×${n}` : ""}` : "—");
                   {p.job_title && <div class="muted" style="font-size:12.5px">{p.job_title}</div>}
                 </td>
                 {showClient && (
-                  <td>
+                  <td class="nowrap">
                     <a href={link({ client: p.client_id, page: 1 })} title={`Voir seulement ${p.client_name}`}>
                       {p.client_name}
                     </a>
