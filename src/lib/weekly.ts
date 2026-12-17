@@ -70,16 +70,16 @@ export function weeklyMail(r: WeeklyReport, appUrl: string): Mail {
   const cells = stats
     .map(
       ([label, n]) =>
-        `<tr><td style="padding:7px 0;border-bottom:1px solid #e7e3da">${esc(label)}</td><td align="right" style="padding:7px 0;border-bottom:1px solid #e7e3da;font-weight:bold">${n}</td></tr>`,
+        `<tr><td style="padding:7px 0;border-bottom:1px solid #E3E6EE">${esc(label)}</td><td align="right" style="padding:7px 0;border-bottom:1px solid #E3E6EE;font-weight:bold">${n}</td></tr>`,
     )
     .join("");
   const meetingsHtml = r.upcoming.length
     ? `<ul style="padding-left:18px;margin:8px 0">${r.upcoming
         .map((m) => `<li>${esc(frDateTime(m.meeting_at, m.timezone))} · ${esc(prospectName(m))}${m.company ? ` (${esc(m.company)})` : ""}</li>`)
         .join("")}</ul>`
-    : `<p style="color:#6b665f;margin:8px 0">Pas de rendez-vous prévu cette semaine pour l'instant.</p>`;
+    : `<p style="color:#5F6A80;margin:8px 0">Pas de rendez-vous prévu cette semaine pour l'instant.</p>`;
   const feedback = r.awaitingFeedback
-    ? `<p style="background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:10px 12px"><strong>${r.awaitingFeedback} rendez-vous</strong> attend${r.awaitingFeedback > 1 ? "ent" : ""} ton avis (qualifié ? honoré ?). Ça nous aide à mieux cibler.</p>`
+    ? `<p style="background:#FFF1EA;border:1px solid #FDC9AE;border-radius:8px;padding:10px 12px"><strong>${r.awaitingFeedback} rendez-vous</strong> attend${r.awaitingFeedback > 1 ? "ent" : ""} ton avis (qualifié ? honoré ?). Ça nous aide à mieux cibler.</p>`
     : "";
   const html = layout(
     subject,

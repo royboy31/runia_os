@@ -1,10 +1,11 @@
 ---
 // Shell for logged-in pages: sidebar menu for the user's role + content.
-import "../styles/global.css";
 import { env } from "cloudflare:workers";
 import type { Role } from "../lib/auth.ts";
 import { clientScope } from "../lib/client-scope.ts";
 import Icon from "../components/Icon.astro";
+import Head from "../components/Head.astro";
+import Logo from "../components/Logo.astro";
 
 interface Props {
   title: string;
@@ -54,16 +55,12 @@ const awaiting = user.role === "client" ? await clientScope(env.DB, user).awaiti
 <!doctype html>
 <html lang="fr">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="robots" content="noindex, nofollow" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>{title} · Runia OS</title>
+    <Head title={title} />
   </head>
   <body>
     <div class="shell">
       <nav class="side">
-        <div class="logo">Runia OS{env.APP_ENV === "preview" && <div class="env-tag">Environnement de test</div>}</div>
+        <div class="logo"><Logo />{env.APP_ENV === "preview" && <div class="env-tag">Environnement de test</div>}</div>
         {
           menu.map((m) => (
             <a href={m.href} class={m.href === active ? "active" : ""}>

@@ -33,7 +33,7 @@ const medal = ["🥇", "🥈", "🥉"];
         </thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr style={r.user_id === meId ? "background:#fff7ed" : ""}>
+            <tr style={r.user_id === meId ? "background:var(--accent-soft)" : ""}>
               <td class="rank">{medal[i] ?? i + 1}</td>
               <td>
                 <strong>{r.name}</strong>

@@ -55,18 +55,19 @@ export async function sendMail(cfg: MailConfig, to: Recipient[], mail: Mail, fet
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-const BRAND = "#14532d";
+const BRAND = "#12254A"; // RUNIA navy (runia.be)
+const CORAL = "#F9611F";
 
 /** Wraps body HTML in a simple, email-client-safe layout (tables, inline styles). */
 export function layout(title: string, bodyHtml: string): string {
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title></head>
-<body style="margin:0;background:#f7f6f2;font-family:Arial,Helvetica,sans-serif;color:#1c1917">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f7f6f2"><tr><td align="center" style="padding:24px 12px">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#ffffff;border-radius:12px;border:1px solid #e7e3da">
-<tr><td style="background:${BRAND};color:#ffffff;padding:18px 24px;border-radius:12px 12px 0 0;font-size:18px;font-weight:bold">Runia OS</td></tr>
+<body style="margin:0;background:#F8F9FB;font-family:Arial,Helvetica,sans-serif;color:#12254A">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#F8F9FB"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#ffffff;border-radius:14px;border:1px solid #E3E6EE">
+<tr><td style="background:${BRAND};color:#ffffff;padding:18px 24px;border-radius:14px 14px 0 0;font-size:18px;font-weight:bold;letter-spacing:1px">RUNIA <span style="color:${CORAL};font-size:13px">OS</span></td></tr>
 <tr><td style="padding:24px;font-size:15px;line-height:1.55">${bodyHtml}</td></tr>
 </table>
-<p style="color:#6b665f;font-size:12px;margin:14px 0 0">Runia · Liège</p>
+<p style="color:#5F6A80;font-size:12px;margin:14px 0 0">Runia · Liège</p>
 </td></tr></table></body></html>`;
 }
 
@@ -82,7 +83,7 @@ export function invitationMail(name: string, role: keyof typeof ROLE_SPACE, url:
     `<p>Bonjour ${esc(name)},</p>
 <p>Runia t'a ouvert un accès à Runia OS, ${ROLE_SPACE[role]}. Clique sur le bouton pour choisir ton mot de passe.</p>
 ${button(url, "Choisir mon mot de passe")}
-<p style="color:#6b665f;font-size:13px">Ce lien fonctionne une seule fois et expire dans 7 jours. Si tu n'attendais pas cet e-mail, ignore-le.</p>`,
+<p style="color:#5F6A80;font-size:13px">Ce lien fonctionne une seule fois et expire dans 7 jours. Si tu n'attendais pas cet e-mail, ignore-le.</p>`,
   );
   const text = `Bonjour ${name},\n\nRunia t'a ouvert un accès à Runia OS, ${ROLE_SPACE[role]}. Choisis ton mot de passe ici :\n${url}\n\nCe lien fonctionne une seule fois et expire dans 7 jours.`;
   return { subject, html, text };
@@ -95,7 +96,7 @@ export function resetMail(name: string, url: string): Mail {
     `<p>Bonjour ${esc(name)},</p>
 <p>Une demande de nouveau mot de passe a été faite pour ton compte Runia OS.</p>
 ${button(url, "Choisir un nouveau mot de passe")}
-<p style="color:#6b665f;font-size:13px">Ce lien fonctionne une seule fois et expire dans 2 heures. Si tu n'as rien demandé, ignore cet e-mail : ton mot de passe actuel reste valable.</p>`,
+<p style="color:#5F6A80;font-size:13px">Ce lien fonctionne une seule fois et expire dans 2 heures. Si tu n'as rien demandé, ignore cet e-mail : ton mot de passe actuel reste valable.</p>`,
   );
   const text = `Bonjour ${name},\n\nChoisis un nouveau mot de passe Runia OS ici :\n${url}\n\nCe lien fonctionne une seule fois et expire dans 2 heures. Si tu n'as rien demandé, ignore cet e-mail.`;
   return { subject, html, text };
