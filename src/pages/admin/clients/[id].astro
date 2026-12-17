@@ -13,6 +13,7 @@ import {
   listUsers,
   setLemlistKey,
   setMissionStepDone,
+  setTimelineVisible,
   setUserActive,
   updateClient,
 } from "../../../lib/admin.ts";
@@ -61,6 +62,10 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(`/admin?supprime=${r.prospects}`);
     } else if (action === "step") {
       await setMissionStepDone(env.DB, id, field(form, "step"), field(form, "done") === "1");
+    } else if (action === "timeline") {
+      const visible = field(form, "visible") === "1";
+      await setTimelineVisible(env.DB, id, visible);
+      ok = visible ? "La frise est affichée sur le tableau de bord du client." : "La frise est masquée sur le tableau de bord du client.";
     } else if (action === "invite") {
       const { token } = await inviteUser(env.DB, { email: field(form, "email"), name: field(form, "name"), role: "client", clientId: id });
       link = await deliverAccessLink(mail, { email: field(form, "email").toLowerCase(), name: field(form, "name"), role: "client" }, accessLinkUrl(Astro.url.origin, token, "invite"), "invite");
@@ -168,7 +173,18 @@ const users = await listUsers(env.DB, { clientId: id });
 
   <h2>Avancement de la mission</h2>
   <div class="card">
-    <p class="sub" style="margin-bottom:12px">Coche les étapes terminées : le client voit cette frise sur son tableau de bord.</p>
+    <div class="spread" style="margin-bottom:12px">
+      <span>
+        Frise sur le tableau de bord du client :{" "}
+        {client.show_timeline ? <span class="badge ok">Affichée</span> : <span class="badge">Masquée</span>}
+      </span>
+      <form method="post" class="inline">
+        <input type="hidden" name="action" value="timeline" />
+        <input type="hidden" name="visible" value={client.show_timeline ? "0" : "1"} />
+        <button class="btn small secondary" type="submit">{client.show_timeline ? "Masquer la frise" : "Afficher la frise"}</button>
+      </form>
+    </div>
+    <p class="sub" style="margin-bottom:12px">Utile pour un nouveau client : coche les étapes terminées. Masque-la quand le client a déjà plusieurs campagnes.</p>
     <div class="table-wrap">
       <table>
         <tbody>

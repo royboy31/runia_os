@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createTestDb } from "./d1-shim.ts";
 import { clientScope, ForbiddenScope } from "../src/lib/client-scope.ts";
-import { createClient, inviteUser, setMissionStepDone, listMissionSteps } from "../src/lib/admin.ts";
+import { createClient, inviteUser, setMissionStepDone, setTimelineVisible, listMissionSteps } from "../src/lib/admin.ts";
 import { getSessionUser, login, setPasswordWithToken } from "../src/lib/auth.ts";
 import { seedDemo } from "../src/lib/demo.ts";
 import { lastMonths, monthRange, currentMonth, daysRange, addDays, localDate } from "../src/lib/time.ts";
@@ -68,6 +68,17 @@ test("missionSteps() returns only the user's own timeline", async () => {
   assert.ok(seenByA.every((s) => s.done_at === null), "A does not see B's ticked step");
   await setMissionStepDone(db, (await A.client())!.id, stepB.id, false); // wrong client: no effect
   assert.ok((await listMissionSteps(db, b))[0].done_at);
+});
+
+test("hiding the mission timeline changes only that client, keeps its steps, and can be undone", async () => {
+  const { db, a, A, B } = await setup();
+  assert.equal((await A.client())?.show_timeline, 1, "shown by default");
+  await setTimelineVisible(db, a, false);
+  assert.equal((await A.client())?.show_timeline, 0);
+  assert.equal((await B.client())?.show_timeline, 1);
+  assert.equal((await A.missionSteps()).length, 6);
+  await setTimelineVisible(db, a, true);
+  assert.equal((await A.client())?.show_timeline, 1);
 });
 
 test("meetings() and meeting(id) never return another client's meetings (URL tampering)", async () => {

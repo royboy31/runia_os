@@ -74,30 +74,34 @@ const sections = [
     )
   }
 
-  <div class="card">
-    <div class="spread" style="margin-bottom:18px">
-      <strong>Avancement de la mission</strong>
-      {
-        currentIndex >= 0 ? (
-          <span class="muted">
-            Étape {currentIndex + 1} sur {steps.length} : <strong style="color:var(--ink)">{steps[currentIndex].label}</strong>
-          </span>
-        ) : (
-          doneCount > 0 && <span class="muted">Toutes les étapes sont terminées</span>
-        )
-      }
-    </div>
-    <div class="timeline">
-      {
-        steps.map((s, i) => (
-          <div class={`step ${s.done_at ? "done" : i === currentIndex ? "current" : ""}`}>
-            <div class="bar" />
-            {s.label}
-          </div>
-        ))
-      }
-    </div>
-  </div>
+  {
+    client.show_timeline === 1 && (
+      <div class="card">
+        <div class="spread" style="margin-bottom:18px">
+          <strong>Avancement de la mission</strong>
+          {
+            currentIndex >= 0 ? (
+              <span class="muted">
+                Étape {currentIndex + 1} sur {steps.length} : <strong style="color:var(--ink)">{steps[currentIndex].label}</strong>
+              </span>
+            ) : (
+              doneCount > 0 && <span class="muted">Toutes les étapes sont terminées</span>
+            )
+          }
+        </div>
+        <div class="timeline">
+          {
+            steps.map((s, i) => (
+              <div class={`step ${s.done_at ? "done" : i === currentIndex ? "current" : ""}`}>
+                <div class="bar" />
+                {s.label}
+              </div>
+            ))
+          }
+        </div>
+      </div>
+    )
+  }
 
   {
     toQualify > 0 && (

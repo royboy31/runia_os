@@ -16,6 +16,7 @@ export interface ClientRow {
   mission_start_date: string | null;
   lemlist_key_last4: string | null;
   lemlist_team_name: string | null;
+  show_timeline: number; // 0: the mission timeline is hidden on the client's dashboard
   created_at: string;
 }
 
@@ -33,7 +34,7 @@ export interface UserListRow {
 
 export class AdminError extends Error {}
 
-const CLIENT_COLUMNS = "id, name, status, mission_start_date, lemlist_key_last4, lemlist_team_name, created_at";
+const CLIENT_COLUMNS = "id, name, status, mission_start_date, lemlist_key_last4, lemlist_team_name, show_timeline, created_at";
 
 export async function listClients(db: Db): Promise<ClientRow[]> {
   const { results } = await db.prepare(`SELECT ${CLIENT_COLUMNS} FROM clients ORDER BY status, name COLLATE NOCASE`).all<ClientRow>();
@@ -100,6 +101,11 @@ export async function setMissionStepDone(db: Db, clientId: string, stepId: strin
     .prepare("UPDATE mission_steps SET done_at = ? WHERE id = ? AND client_id = ?")
     .bind(done ? new Date().toISOString() : null, stepId, clientId)
     .run();
+}
+
+/** Shows or hides the mission timeline on the client's dashboard. The steps themselves are kept. */
+export async function setTimelineVisible(db: Db, clientId: string, visible: boolean): Promise<void> {
+  await db.prepare("UPDATE clients SET show_timeline = ? WHERE id = ?").bind(visible ? 1 : 0, clientId).run();
 }
 
 const USER_LIST_SQL = `SELECT u.id, u.email, u.name, u.role, u.client_id, c.name AS client_name,

@@ -26,9 +26,9 @@ export function clientScope(db: Db, user: SessionUser | null) {
      */
     client() {
       return db
-        .prepare("SELECT id, name, mission_start_date, status FROM clients WHERE id = ?")
+        .prepare("SELECT id, name, mission_start_date, status, show_timeline FROM clients WHERE id = ?")
         .bind(clientId)
-        .first<{ id: string; name: string; mission_start_date: string | null; status: "active" | "archived" }>();
+        .first<{ id: string; name: string; mission_start_date: string | null; status: "active" | "archived"; show_timeline: number }>();
     },
 
     async missionSteps() {
