@@ -211,3 +211,13 @@ dl.facts dd { margin: 0; }
   dl.facts { grid-template-columns: 105px 1fr; }
   .card { padding: 16px; }
 }
+
+/* Admin preview of a client or setter space ("Voir le tableau de bord") */
+.preview-bar {
+  background: var(--accent-ink);
+  color: #fff;
+  padding: 10px 14px;
+  border-radius: 10px;
+  margin-bottom: 18px;
+  font-size: 14px;
+}

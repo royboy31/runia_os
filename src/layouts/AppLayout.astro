@@ -12,6 +12,7 @@ interface Props {
 }
 const { title } = Astro.props;
 const user = Astro.locals.user!;
+const preview = Astro.locals.preview ?? null;
 
 const MENUS: Record<Role, { href: string; icon: string; label: string }[]> = {
   admin: [
@@ -75,16 +76,38 @@ const awaiting = user.role === "client" ? await clientScope(env.DB, user).awaiti
           ))
         }
         <div class="spacer"></div>
-        <div class="me">
-          <div><strong>{user.name}</strong></div>
-          <div>{ROLE_LABEL[user.role]}</div>
-          <a href="/compte" class="me-link">Mon compte</a>
-          <form method="post" action="/deconnexion">
-            <button type="submit">Se déconnecter</button>
-          </form>
-        </div>
+        {
+          preview ? (
+            <div class="me">
+              <div><strong>{user.name}</strong></div>
+              <div>Aperçu · {ROLE_LABEL[user.role]}</div>
+              <form method="post" action="/admin/apercu">
+                <input type="hidden" name="action" value="end" />
+                <input type="hidden" name="kind" value={preview.kind} />
+                <button type="submit">Fermer l'aperçu</button>
+              </form>
+            </div>
+          ) : (
+            <div class="me">
+              <div><strong>{user.name}</strong></div>
+              <div>{ROLE_LABEL[user.role]}</div>
+              <a href="/compte" class="me-link">Mon compte</a>
+              <form method="post" action="/deconnexion">
+                <button type="submit">Se déconnecter</button>
+              </form>
+            </div>
+          )
+        }
       </nav>
       <main class="main">
+        {
+          preview && (
+            <div class="preview-bar">
+              <strong>Aperçu</strong> : tu vois l'espace {preview.kind === "client" ? "du client" : "de"} <strong>{user.name}</strong> exactement comme {preview.kind === "client" ? "le client le voit" : "ce commercial le voit"}. Lecture seule : rien
+              ne peut être modifié ici.
+            </div>
+          )
+        }
         <slot />
       </main>
     </div>

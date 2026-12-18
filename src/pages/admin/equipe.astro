@@ -71,6 +71,13 @@ const staff = await listUsers(env.DB, { staffOnly: true });
               <td>{!u.active ? <span class="badge">Désactivé</span> : u.has_password ? <span class="badge ok">Actif</span> : <span class="badge warn">Invitation envoyée</span>}</td>
               <td>{frDate(u.last_login_at)}</td>
               <td style="white-space:nowrap">
+                {u.active && u.role === "setter" ? (
+                  <form method="post" action="/admin/apercu" target="_blank" class="inline">
+                    <input type="hidden" name="kind" value="setter" />
+                    <input type="hidden" name="id" value={u.id} />
+                    <button class="btn small" type="submit" title="S'ouvre dans un nouvel onglet, en lecture seule">Voir son tableau de bord</button>
+                  </form>
+                ) : null}
                 {u.active ? (
                   <form method="post" class="inline">
                     <input type="hidden" name="action" value="link" />

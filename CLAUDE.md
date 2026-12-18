@@ -52,6 +52,10 @@ merging `develop` into `main`.
 ## Where things are
 - `src/middleware.ts`: loads the session, guards `/admin` (admin), `/commercial` (setter), `/client` (client).
 - `src/lib/auth.ts`: login, sessions, invitation and reset links.
+- `src/lib/preview.ts`: « Voir le tableau de bord » (Admin → client page, Équipe → setter): an admin opens that space in a new tab,
+  read only. Stored on the admin's own session (`sessions.preview_client_id` / `preview_setter_id`), applied by the middleware only on
+  `/client` and `/commercial` for an active admin; any non-GET request there is refused. A client preview uses a stand-in user
+  (`id = 'apercu'`) bound to that client, so `clientScope` isolation is unchanged.
 - `src/lib/admin.ts`: clients, users, invitations, Lemlist key, mission timeline (admin pages only).
 - `src/lib/client-scope.ts`: everything client pages may read or change.
 - `src/lib/lemlist.ts` (read-only API calls) and `src/lib/lemlist-sync.ts` (copies campaigns, leads and

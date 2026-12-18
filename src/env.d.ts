@@ -4,6 +4,8 @@ declare namespace App {
   interface Locals {
     /** The logged-in user, set by src/middleware.ts. null on public pages. */
     user: import("./lib/auth.ts").SessionUser | null;
+    /** Set on /client and /commercial when an admin is previewing that space (read only). `user` is then the person shown. */
+    preview: { adminName: string; kind: import("./lib/preview.ts").PreviewKind } | null;
   }
 }
 

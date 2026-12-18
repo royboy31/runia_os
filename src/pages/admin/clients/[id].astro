@@ -111,6 +111,12 @@ const users = await listUsers(env.DB, { clientId: id });
     <a href={`/admin/prospects?client=${client.id}`}>Ses prospects</a> ·
     <a href={`/admin/clients/${client.id}/email-hebdo`}>E-mail de la semaine</a>
   </p>
+  <form method="post" action="/admin/apercu" target="_blank" style="margin:0 0 16px">
+    <input type="hidden" name="kind" value="client" />
+    <input type="hidden" name="id" value={client.id} />
+    <button class="btn" type="submit">Voir son tableau de bord</button>
+    <span class="muted" style="font-size:13px;margin-left:8px">S'ouvre dans un nouvel onglet, tel que le client le voit, en lecture seule.</span>
+  </form>
 
   {error && <div class="flash error">{error}</div>}
   {ok && <div class="flash ok">{ok}</div>}
