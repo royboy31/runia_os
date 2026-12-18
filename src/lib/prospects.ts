@@ -70,6 +70,7 @@ export interface ProspectRow {
 // One row per prospect of ?1 with its aggregates. Each CTE is filtered by client id, so
 // nothing from another client can be counted. Without a client id (admin only: the *AllClients
 // functions, never clientScope) the filter is dropped; ?1 is then bound to NULL and still referenced.
+// "Every client" means every *active* client: an archived client's prospects show only when that client is chosen.
 const base = (clientId: string | null) => {
   const only = (col: string) => (clientId === null ? "?1 IS NULL" : `${col} = ?1`);
   return /* sql */ `
@@ -106,7 +107,7 @@ rows AS (
     LEFT JOIN e ON e.prospect_id = p.id
     LEFT JOIN k ON k.prospect_id = p.id
     LEFT JOIN m ON m.prospect_id = p.id
-   WHERE ${only("p.client_id")}
+   WHERE ${clientId === null ? "?1 IS NULL AND c.status = 'active'" : "p.client_id = ?1"}
 )`;
 };
 
@@ -142,7 +143,7 @@ export function listProspects(db: Db, clientId: string, q: ProspectQuery = {}): 
   return list(db, requireClient(clientId), q);
 }
 
-/** Admin only: prospects of every client, each with its client's name. */
+/** Admin only: prospects of every active client, each with its client's name. */
 export function listProspectsAllClients(db: Db, q: ProspectQuery = {}): Promise<{ rows: ProspectRow[]; total: number }> {
   return list(db, null, q);
 }
@@ -176,7 +177,7 @@ export function prospectCounts(db: Db, clientId: string, q: Omit<ProspectQuery, 
   return counts(db, requireClient(clientId), q);
 }
 
-/** Admin only: the same counts over every client. */
+/** Admin only: the same counts over every active client. */
 export function prospectCountsAllClients(db: Db, q: Omit<ProspectQuery, "filter" | "page"> = {}): Promise<Record<ProspectFilter, number>> {
   return counts(db, null, q);
 }

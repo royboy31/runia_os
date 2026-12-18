@@ -176,3 +176,20 @@ test("demo data never puts a call or an email in the future", async () => {
     assert.ok((await db.prepare(sql).first<{ m: string }>())!.m <= now, sql);
   }
 });
+
+test("meeting stage: one per meeting, for the setter's status summary", async () => {
+  const { meetingStage } = await import("../src/lib/meetings.ts");
+  const now = "2026-12-18T12:00:00.000Z";
+  const past = "2026-12-10T09:00:00.000Z";
+  const future = "2026-12-20T09:00:00.000Z";
+  const m = (o: Record<string, unknown>) => ({ status: "active", meeting_at: past, qualification: null, attendance: null, ...o }) as never;
+  assert.equal(meetingStage(m({ status: "cancelled", meeting_at: future }), now), "cancelled");
+  assert.equal(meetingStage(m({ meeting_at: future }), now), "upcoming");
+  assert.equal(meetingStage(m({ status: "moved", meeting_at: future, qualification: "qualified" }), now), "upcoming");
+  assert.equal(meetingStage(m({}), now), "awaiting");
+  assert.equal(meetingStage(m({ qualification: "qualified" }), now), "awaiting", "attendance still unknown");
+  assert.equal(meetingStage(m({ qualification: "qualified", attendance: "attended" }), now), "billable");
+  assert.equal(meetingStage(m({ qualification: "not_qualified", attendance: "attended" }), now), "not_qualified");
+  assert.equal(meetingStage(m({ qualification: "qualified", attendance: "no_show" }), now), "no_show");
+  assert.equal(meetingStage(m({ attendance: "no_show" }), now), "no_show");
+});

@@ -18,7 +18,7 @@ interface Props {
   campaigns: { id: string; name: string }[];
   detailPath: string; // e.g. "/client/prospects/"
   // Admin only: shows a client dropdown (clientId "" = every client) and, for every client, a Client column.
-  clients?: { id: string; name: string }[];
+  clients?: { id: string; name: string; status?: string }[];
   clientId?: string;
 }
 const { rows, total, counts, filter, search, campaignId, page, campaigns, detailPath, clients, clientId = "" } = Astro.props;
@@ -47,11 +47,20 @@ const yesNo = (n: number) => (n > 0 ? `✓ ${n > 1 ? `×${n}` : ""}` : "—");
           <label for="client">Client</label>
           <select id="client" name="client">
             <option value="">Tous les clients</option>
-            {clients.map((c) => (
+            {clients.filter((c) => c.status !== "archived").map((c) => (
               <option value={c.id} selected={c.id === clientId}>
                 {c.name}
               </option>
             ))}
+            {clients.some((c) => c.status === "archived") && (
+              <optgroup label="Clients archivés">
+                {clients.filter((c) => c.status === "archived").map((c) => (
+                  <option value={c.id} selected={c.id === clientId}>
+                    {c.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
         </div>
       )

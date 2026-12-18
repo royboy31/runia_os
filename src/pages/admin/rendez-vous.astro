@@ -78,7 +78,12 @@ const query = (extra: Record<string, string>) => new URLSearchParams({ mois: mon
         <label for="client">Client</label>
         <select id="client" name="client">
           <option value="">Tous les clients</option>
-          {clients.map((c) => <option value={c.id} selected={c.id === client?.id}>{c.name}</option>)}
+          {clients.filter((c) => c.status === "active").map((c) => <option value={c.id} selected={c.id === client?.id}>{c.name}</option>)}
+          {clients.some((c) => c.status !== "active") && (
+            <optgroup label="Clients archivés">
+              {clients.filter((c) => c.status !== "active").map((c) => <option value={c.id} selected={c.id === client?.id}>{c.name}</option>)}
+            </optgroup>
+          )}
         </select>
       </div>
       <button class="btn" type="submit">Afficher</button>

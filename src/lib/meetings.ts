@@ -55,6 +55,23 @@ export const prospectName = (p: { first_name: string | null; last_name: string |
 export const isBillable = (m: Pick<MeetingRow, "status" | "qualification" | "attendance">) =>
   m.status !== "cancelled" && m.qualification === "qualified" && m.attendance === "attended";
 
+/**
+ * Where a meeting stands, one stage each (for the setter's status summary). Order matters: a cancelled
+ * meeting is only "cancelled", a future one only "upcoming"; a no-show is a no-show whatever its
+ * qualification; then not qualified; then billable (qualified and attended); anything else past is
+ * still waiting for the client's verdict.
+ */
+export type MeetingStage = "upcoming" | "awaiting" | "billable" | "not_qualified" | "no_show" | "cancelled";
+export const MEETING_STAGES: MeetingStage[] = ["upcoming", "awaiting", "billable", "not_qualified", "no_show", "cancelled"];
+export function meetingStage(m: Pick<MeetingRow, "status" | "meeting_at" | "qualification" | "attendance">, now: string): MeetingStage {
+  if (m.status === "cancelled") return "cancelled";
+  if (m.meeting_at > now) return "upcoming";
+  if (m.attendance === "no_show") return "no_show";
+  if (m.qualification === "not_qualified") return "not_qualified";
+  if (isBillable(m)) return "billable";
+  return "awaiting";
+}
+
 export interface MeetingFilter {
   clientId?: string;
   setterUserId?: string;

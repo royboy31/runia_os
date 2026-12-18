@@ -110,6 +110,19 @@ test("every client in one list (admin): same numbers as client by client, each r
   assert.ok((await listProspectsAllClients(db, { search: one.email! })).rows.some((p) => p.id === one.id));
 });
 
+test("every client means every active client: an archived client's prospects show only when it is chosen", async () => {
+  const { db, a } = await setup();
+  const b = await createClient(db, { name: "Client B" });
+  await seedDemo(db, b);
+  assert.equal((await listProspectsAllClients(db)).total, 128);
+  await db.prepare("UPDATE clients SET status = 'archived' WHERE id = ?").bind(b).run();
+  const all = await listProspectsAllClients(db);
+  assert.equal(all.total, 64);
+  assert.ok(all.rows.every((p) => p.client_id === a));
+  assert.deepEqual(await prospectCountsAllClients(db), await prospectCounts(db, a));
+  assert.equal((await listProspects(db, b)).total, 64, "still there when the archived client is chosen");
+});
+
 test("a missing client id is an error, never every client", async () => {
   const { db } = await setup();
   for (const none of ["", null, undefined] as never[]) {
