@@ -4,7 +4,7 @@
 
 import type { Db } from "./db.ts";
 import { nowIso } from "./db.ts";
-import { isValidTimezone, zonedToUtc, type Range } from "./time.ts";
+import { isValidTimezone, localDate, zonedToUtc, type Range } from "./time.ts";
 
 export class MeetingError extends Error {}
 
@@ -351,11 +351,14 @@ export async function addMeetingByHand(
   let bookedAt = nowIso();
   try {
     meetingAt = zonedToUtc(input.date, input.time, input.timezone);
-    if (input.bookedOn) bookedAt = zonedToUtc(input.bookedOn, "12:00", input.timezone);
+    // A day, not a time: noon that day, or now when that is still to come (booked this morning).
+    if (input.bookedOn) bookedAt = [zonedToUtc(input.bookedOn, "12:00", input.timezone), bookedAt].sort()[0];
   } catch {
     throw new MeetingError("Indique des dates valides.");
   }
-  if (bookedAt > nowIso()) throw new MeetingError("La date de prise du rendez-vous ne peut pas être dans le futur.");
+  if (input.bookedOn && input.bookedOn > localDate(new Date(), input.timezone)) {
+    throw new MeetingError("La date de prise du rendez-vous ne peut pas être dans le futur.");
+  }
   const client = await db.prepare("SELECT 1 FROM clients WHERE id = ? AND status = 'active'").bind(input.clientId).first();
   if (!client) throw new MeetingError("Client introuvable ou archivé.");
   const email = input.email.trim().toLowerCase();

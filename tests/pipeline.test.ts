@@ -19,7 +19,7 @@ import {
   updateMeetingSchedule,
 } from "../src/lib/meetings.ts";
 import { clientsOverview, setterStats, POINTS_PER_MEETING } from "../src/lib/team.ts";
-import { monthRange, zonedToUtc, currentMonth, tomorrowRange, periodRange, lastMonths } from "../src/lib/time.ts";
+import { localDate, monthRange, zonedToUtc, currentMonth, tomorrowRange, periodRange, lastMonths } from "../src/lib/time.ts";
 
 async function setup() {
   const db = createTestDb();
@@ -118,6 +118,11 @@ test("an admin adds a meeting by hand: found by email in that client only, marke
   assert.equal(m.added_by_name, "Admin Runia");
   assert.equal(m.call_summary, "Réponse au mail");
   await assert.rejects(addMeetingByHand(db, admin, input), /déjà enregistré/);
+  // Booked today (the form's default) is accepted at any hour, and never dated after now.
+  const before = new Date().toISOString();
+  await addMeetingByHand(db, admin, { ...input, date: "2027-01-13", bookedOn: localDate(new Date(), "Europe/Brussels") });
+  const today = (await listMeetings(db, { clientId: a, prospectId: "pa", when: "all" })).find((x) => x.meeting_at.startsWith("2027-01-13"))!;
+  assert.ok(today.call_at! <= new Date().toISOString() && today.call_at!.slice(0, 10) >= before.slice(0, 9));
   assert.equal((await listMeetings(db, { clientId: b, when: "all" })).length, 0);
 });
 
