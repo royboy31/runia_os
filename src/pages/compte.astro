@@ -34,6 +34,7 @@ if (Astro.request.method === "POST") {
   <div class="card" style="max-width:460px">
     <strong>Changer mon mot de passe</strong>
     <form method="post" style="margin-top:12px">
+      <input name="username" type="email" value={user.email} autocomplete="username" readonly hidden />
       <label for="current">Mot de passe actuel</label>
       <input id="current" name="current" type="password" required autocomplete="current-password" />
       <label for="password">Nouveau mot de passe (au moins {MIN_PASSWORD_LENGTH} caractères)</label>

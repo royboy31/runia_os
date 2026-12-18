@@ -15,7 +15,7 @@ export interface SessionUser {
 }
 
 export const SESSION_COOKIE = "runia_session";
-export const SESSION_TTL_MS = 14 * 24 * 3600 * 1000;
+export const SESSION_TTL_MS = 30 * 24 * 3600 * 1000; // stay logged in 30 days on a device (Roy, 16/12)
 export const INVITE_TTL_MS = 7 * 24 * 3600 * 1000;
 export const RESET_TTL_MS = 2 * 3600 * 1000;
 export const MIN_PASSWORD_LENGTH = 10;
@@ -170,7 +170,8 @@ export async function setPasswordWithToken(
     .first<{ user_id: string }>();
   if (!used) return null;
   await db.batch([
-    db.prepare("UPDATE users SET password_hash = ? WHERE id = ? AND active = 1").bind(hash, used.user_id),
+    // The link logs the user in: it counts as their last login.
+    db.prepare("UPDATE users SET password_hash = ?, last_login_at = ? WHERE id = ? AND active = 1").bind(hash, new Date(now).toISOString(), used.user_id),
     db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(used.user_id),
   ]);
   const row = await db

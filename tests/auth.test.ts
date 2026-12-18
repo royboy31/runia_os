@@ -75,6 +75,8 @@ test("sessions and reset links expire", async () => {
   await setPasswordWithToken(db, token, "invite", PW);
   const s = await login(db, "a@runia.test", PW);
   assert.ok(s);
+  assert.equal(SESSION_TTL_MS, 30 * 24 * 3600 * 1000, "stay logged in 30 days");
+  assert.ok(await getSessionUser(db, s.token, Date.now() + 29 * 24 * 3600 * 1000));
   assert.equal(await getSessionUser(db, s.token, Date.now() + SESSION_TTL_MS + 1), null);
 
   const userId = (await getSessionUser(db, s.token))!.id;
@@ -198,4 +200,14 @@ test("changePassword: wrong current passwords are limited", async () => {
   assert.deepEqual(await changePassword(db, userId, PW, "another long password"), { error: "Trop d'essais. Réessaie dans 15 minutes." });
   const later = Date.now() + LOGIN_WINDOW_MS + 1000;
   assert.ok("token" in (await changePassword(db, userId, PW, "another long password", later)));
+});
+
+test("setting a password through a link counts as a login", async () => {
+  const db = createTestDb();
+  const { token } = await inviteUser(db, { email: "linked@runia.test", name: "L", role: "admin" });
+  const before = await db.prepare("SELECT last_login_at FROM users WHERE email = 'linked@runia.test'").first<{ last_login_at: string | null }>();
+  assert.equal(before?.last_login_at, null);
+  await setPasswordWithToken(db, token, "invite", PW);
+  const after = await db.prepare("SELECT last_login_at FROM users WHERE email = 'linked@runia.test'").first<{ last_login_at: string | null }>();
+  assert.ok(after?.last_login_at);
 });

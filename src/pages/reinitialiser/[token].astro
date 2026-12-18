@@ -35,6 +35,9 @@ if (!target) Astro.response.status = 410;
         <p class="sub">Pour <strong>{target.email}</strong>. Tes autres sessions seront fermées.</p>
         {error && <div class="flash error">{error}</div>}
         <form method="post">
+          {/* The login email in the form, so password managers save it with the new password and fill both at login. */}
+          <label for="username">E-mail de connexion</label>
+          <input id="username" name="username" type="email" value={target.email} autocomplete="username" readonly />
           <label for="password">Nouveau mot de passe (au moins {MIN_PASSWORD_LENGTH} caractères)</label>
           <input id="password" name="password" type="password" required minlength={MIN_PASSWORD_LENGTH} autocomplete="new-password" />
           <label for="confirm">Confirme le mot de passe</label>
