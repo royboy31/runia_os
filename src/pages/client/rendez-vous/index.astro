@@ -4,16 +4,20 @@ import { env } from "cloudflare:workers";
 import AppLayout from "../../../layouts/AppLayout.astro";
 import { clientScope } from "../../../lib/client-scope.ts";
 import { field, frDate } from "../../../lib/http.ts";
-import { frDateTime } from "../../../lib/time.ts";
-import { MeetingError, prospectName } from "../../../lib/meetings.ts";
-import { attendanceLabel, STATUS_BADGE, STATUS_LABEL } from "../../../lib/labels.ts";
+import { addMonths, calendarWeeks, currentMonth, frDateTime, frMonth, frTime, localDate } from "../../../lib/time.ts";
+import { MEETING_STAGES, MeetingError, meetingStage, prospectName, type MeetingRow } from "../../../lib/meetings.ts";
+import { attendanceLabel, STAGE_LABEL, STATUS_BADGE, STATUS_LABEL } from "../../../lib/labels.ts";
 
 const scope = clientScope(env.DB, Astro.locals.user);
 if (!(await scope.client())) return new Response("Cet espace client n'est plus actif. Contacte Runia.", { status: 403 });
 
-const VIEWS = { "a-venir": "upcoming", passes: "past", tous: "all" } as const;
+const VIEWS = { "a-venir": "upcoming", passes: "past", tous: "all", calendrier: "calendar" } as const;
 const vue = (Astro.url.searchParams.get("vue") ?? "a-venir") as keyof typeof VIEWS;
-const when = VIEWS[vue] ?? "upcoming";
+const view = VIEWS[vue] ?? "upcoming";
+const when = view === "calendar" ? "all" : view;
+// Calendar: one month (?mois=YYYY-MM), each meeting on its local day in its own time zone.
+const askedMonth = Astro.url.searchParams.get("mois") ?? "";
+const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(askedMonth) ? askedMonth : currentMonth();
 
 // Verdict given straight from a row. The scope only finds the client's own meetings.
 let ok = "";
@@ -33,8 +37,19 @@ if (Astro.request.method === "POST") {
     rejected = input; // keep what was typed
   }
 }
-const meetings = await scope.meetings({ when, limit: 500 });
+const meetings = await scope.meetings({ when, limit: view === "calendar" ? 1000 : 500 });
 const now = new Date().toISOString();
+const today = localDate(new Date());
+const byDay = new Map<string, MeetingRow[]>();
+if (view === "calendar") {
+  for (const m of [...meetings].sort((a, b) => a.meeting_at.localeCompare(b.meeting_at))) {
+    const d = localDate(m.meeting_at, m.timezone);
+    if (d.slice(0, 7) !== month && !calendarWeeks(month).flat().includes(d)) continue;
+    byDay.set(d, [...(byDay.get(d) ?? []), m]);
+  }
+}
+const weeks = view === "calendar" ? calendarWeeks(month) : [];
+const monthCount = [...byDay.entries()].filter(([d]) => d.slice(0, 7) === month).reduce((n, [, l]) => n + l.length, 0);
 ---
 
 <AppLayout title="Rendez-vous">
@@ -48,13 +63,50 @@ const now = new Date().toISOString();
   {ok && <div class="flash ok">{ok}</div>}
 
   <div class="tabs">
-    <a href="?vue=a-venir" class={when === "upcoming" ? "active" : ""}>À venir</a>
-    <a href="?vue=passes" class={when === "past" ? "active" : ""}>Passés</a>
-    <a href="?vue=tous" class={when === "all" ? "active" : ""}>Tous</a>
+    <a href="?vue=a-venir" class={view === "upcoming" ? "active" : ""}>À venir</a>
+    <a href="?vue=passes" class={view === "past" ? "active" : ""}>Passés</a>
+    <a href="?vue=tous" class={view === "all" ? "active" : ""}>Tous</a>
+    <a href="?vue=calendrier" class={view === "calendar" ? "active" : ""}>Calendrier</a>
   </div>
 
   {
-    meetings.length ? (
+    view === "calendar" ? (
+      <>
+        <div class="spread" style="margin-bottom:12px">
+          <a class="btn small secondary" href={`?vue=calendrier&mois=${addMonths(month, -1)}`}>← {frMonth(addMonths(month, -1))}</a>
+          <strong style="font-size:17px;text-transform:capitalize">
+            {frMonth(month)} · {monthCount} rendez-vous
+          </strong>
+          <a class="btn small secondary" href={`?vue=calendrier&mois=${addMonths(month, 1)}`}>{frMonth(addMonths(month, 1))} →</a>
+        </div>
+        <div class="cal-wrap">
+          <div class="cal">
+            {["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"].map((d) => <div class="cal-head">{d}</div>)}
+            {weeks.flat().map((d) => (
+              <div class={`cal-day${d.slice(0, 7) !== month ? " out" : ""}${d === today ? " today" : ""}`}>
+                <div class="cal-num">{Number(d.slice(8))}</div>
+                {(byDay.get(d) ?? []).map((m) => {
+                  const st = meetingStage(m, now);
+                  return (
+                    <a class={`cal-ev ${st}`} href={`/client/rendez-vous/${m.id}`} title={`${prospectName(m)}${m.company ? " · " + m.company : ""} · ${STAGE_LABEL[st].text}`}>
+                      <strong>{frTime(m.meeting_at, m.timezone)}</strong> {prospectName(m)}
+                    </a>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+        <div class="cal-legend">
+          {MEETING_STAGES.map((s) => (
+            <span>
+              <i class={`cal-ev ${s}`}></i>
+              {STAGE_LABEL[s].text}
+            </span>
+          ))}
+        </div>
+      </>
+    ) : meetings.length ? (
       <div class="table-wrap">
         <table class="dense">
           <thead>
@@ -159,7 +211,7 @@ const now = new Date().toISOString();
         </table>
       </div>
     ) : (
-      <div class="card muted">{when === "upcoming" ? "Aucun rendez-vous à venir pour le moment." : "Aucun rendez-vous."}</div>
+      <div class="card muted">{view === "upcoming" ? "Aucun rendez-vous à venir pour le moment." : "Aucun rendez-vous."}</div>
     )
   }
 </AppLayout>

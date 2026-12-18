@@ -193,3 +193,19 @@ test("meeting stage: one per meeting, for the setter's status summary", async ()
   assert.equal(meetingStage(m({ qualification: "qualified", attendance: "no_show" }), now), "no_show");
   assert.equal(meetingStage(m({ attendance: "no_show" }), now), "no_show");
 });
+
+test("calendar grid: whole weeks, Monday first, covering the month", async () => {
+  const { calendarWeeks, addMonths } = await import("../src/lib/time.ts");
+  const dec = calendarWeeks("2026-12"); // 1 Dec 2026 is a Tuesday
+  assert.equal(dec[0][0], "2026-11-30");
+  assert.equal(dec[0][1], "2026-12-01");
+  assert.ok(dec.every((w) => w.length === 7));
+  assert.equal(dec.at(-1)!.at(-1), "2027-01-03");
+  assert.equal(dec.length, 5);
+  const feb = calendarWeeks("2027-02"); // 1 Feb 2027 is a Monday, 28 days
+  assert.equal(feb[0][0], "2027-02-01");
+  assert.equal(feb.length, 4);
+  assert.equal(addMonths("2026-12", 1), "2027-01");
+  assert.equal(addMonths("2027-01", -1), "2026-12");
+  assert.throws(() => calendarWeeks("2026-13-01"));
+});

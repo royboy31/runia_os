@@ -106,6 +106,7 @@ Flunter sync built (calls, callbacks, email requests; meetings via À traiter), 
 (links are shown to the admin meanwhile). Everyone can change their password at `/compte`.
 Archived clients keep access to their space (mission over, data stays available); deactivate users to cut access. Archived clients are folded apart on the admin Clients page and
 left out of « Tous les clients » in Prospects (shown when chosen); meetings and billing still include them.
+Client Rendez-vous: « Calendrier » tab (month grid, Monday first, coloured by `meetingStage`, ?mois=YYYY-MM).
 Setter dashboard: status summary of all their meetings (`meetingStage`: à venir, avis attendu, facturables, pas qualifiés, no-show, annulés), click to filter.
 Login attempts are limited (5 per email, 20 per IP, 15 min; `login_failures`). Leaderboard points (`POINTS_PER_MEETING`) are a placeholder until Runia decides.
 Workers Free limits each run to 50 subrequests: `MAX_PAGES_PER_RUN` in `lemlist-sync.ts` can go up on

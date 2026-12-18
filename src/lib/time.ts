@@ -100,6 +100,27 @@ export function periodRange(period: "day" | "week" | "month", now: Date = new Da
   return daysRange(monday, addDays(monday, 6));
 }
 
+/** Month grid for a calendar: whole weeks, Monday first, as YYYY-MM-DD (days of the next/previous month included). */
+export function calendarWeeks(ym: string): string[][] {
+  if (!/^\d{4}-\d{2}$/.test(ym)) throw new Error("Mois invalide.");
+  const first = `${ym}-01`;
+  const start = addDays(first, -((new Date(`${first}T12:00:00Z`).getUTCDay() + 6) % 7));
+  const weeks: string[][] = [];
+  for (let d = start; weeks.length === 0 || d.slice(0, 7) <= ym; ) {
+    const week: string[] = [];
+    for (let i = 0; i < 7; i++, d = addDays(d, 1)) week.push(d);
+    weeks.push(week);
+  }
+  return weeks;
+}
+
+/** "2026-12", +1 -> "2027-01" */
+export function addMonths(ym: string, n: number): string {
+  const [y, m] = ym.split("-").map(Number);
+  const total = y * 12 + (m - 1) + n;
+  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, "0")}`;
+}
+
 export function tomorrowRange(now: Date = new Date()): Range & { date: string } {
   const date = addDays(localDate(now), 1);
   return { ...daysRange(date, date), date };
