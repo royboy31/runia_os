@@ -1,5 +1,5 @@
 // Allo API (read only): the calling tool Runia used before Flunter. Runia OS never writes to Allo:
-// only GET requests, plus the documented search endpoint (a POST that only reads).
+// only GET requests, plus the documented search endpoints (POSTs that only read).
 // Docs: https://www.withallo.com/docs. Base https://api.withallo.com, header "Authorization: Api-Key <key>".
 // Phase 0 (this file): store the key and explore the account (counts and field structure only), so the
 // import of the old calls is built on what Runia's account really holds.
@@ -51,9 +51,12 @@ export function alloGet<T>(key: string, scheme: AlloScheme, path: string, fetchF
   return alloFetch<T>(key, scheme, path, fetchFn);
 }
 
-/** The documented search of conversation items: a POST that only reads. The only POST allowed here. */
+/** The documented searches (conversation items, CRM people): POSTs that only read. The only POSTs allowed here. */
 function alloSearchItems<T>(key: string, scheme: AlloScheme, body: unknown, fetchFn: typeof fetch): Promise<T> {
   return alloFetch<T>(key, scheme, "/conversations/items/search", fetchFn, body);
+}
+function alloSearchPeople<T>(key: string, scheme: AlloScheme, body: unknown, fetchFn: typeof fetch): Promise<T> {
+  return alloFetch<T>(key, scheme, "/crm/people/search", fetchFn, body);
 }
 
 export interface AlloCheck {
@@ -111,21 +114,27 @@ export async function getAlloKey(db: Db, encKey: string): Promise<{ key: string;
 }
 
 // ---- Phase 0: what does Runia's Allo account hold? ----------------------------------------------
-// Team members, Allo lines, and per line the number of conversations and their date range. Of the
-// calls themselves only the *structure* (field names and types) is shown, never a prospect's data.
+// Counts only (calls, SMS, per month, user, line, result), tag names, the structure of a call (field
+// names and types), and how many calls of a sample match a Runia prospect by phone number. Never a
+// prospect's data.
 
 export interface AlloOverview {
   team: string;
   scopes: string[];
-  users: { name: string; email: string; role: string; status: string }[];
-  numbers: { number: string; name: string; type: string; users: string; conversations: number | null; newest: string | null; oldest: string | null }[];
-  items: { total: number | null; shape: string[] };
-  conversationShape: string[];
+  users: { id: string; name: string; role: string; status: string; calls: number | null }[];
+  numbers: { number: string; name: string; users: string; calls: number | null }[];
+  totals: { calls: number | null; sms: number | null; outbound: number | null; answered: number | null; voicemail: number | null };
+  firstCall: string | null;
+  lastCall: string | null;
+  months: { month: string; calls: number | null }[];
+  tags: string[];
+  people: { total: number | null; withEmail: number | null };
+  sample: { size: number; withContact: number; withTags: number; tagCounts: [string, number][]; results: [string, number][]; withExtractedEmail: number; matchOne: number; matchSeveral: number; matchNone: number };
+  callShape: string[];
   errors: string[];
 }
 
-const MAX_NUMBERS = 12; // 3 requests per line: stays under the 50 subrequests of a Workers Free run
-
+const MAX_MONTHS = 18; // the whole explorer stays under the 50 subrequests of a Workers Free run
 const str = (v: unknown) => (v == null ? "" : String(v));
 function dataList(v: unknown): Json[] {
   const d = obj(v).data;
@@ -135,15 +144,34 @@ function pageTotal(v: unknown): number | null {
   const t = obj(obj(v).pagination).total_count;
   return typeof t === "number" ? t : null;
 }
-/** The latest activity date of a conversation, whatever the field is called. */
-function activityOf(c: Json | undefined): string | null {
-  if (!c) return null;
-  for (const k of ["last_activity_at", "last_activity", "updated_at", "date", "created_at"]) if (typeof c[k] === "string") return c[k] as string;
-  const last = obj(c.last_item ?? c.last_message);
-  return typeof last.date === "string" ? last.date : null;
+/** Phone number key for matching: digits only, last 9 (same number written +32 4.. or 04..). */
+export function phoneKey(v: unknown): string {
+  const d = str(v).replace(/\D/g, "");
+  return d.length >= 8 ? d.slice(-9) : "";
+}
+function countBy(values: string[]): [string, number][] {
+  const m = new Map<string, number>();
+  for (const v of values) m.set(v, (m.get(v) ?? 0) + 1);
+  return [...m.entries()].sort((a, b) => b[1] - a[1]);
+}
+function lastDay(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+}
+function monthsBetween(from: string, to: string): string[] {
+  const out: string[] = [];
+  let [y, m] = from.slice(0, 7).split("-").map(Number);
+  const end = to.slice(0, 7);
+  for (;;) {
+    const k = `${y}-${String(m).padStart(2, "0")}`;
+    out.push(k);
+    if (k >= end) return out;
+    if (++m > 12) (m = 1), y++;
+  }
 }
 
-export async function exploreAllo(key: string, scheme: AlloScheme, fetchFn: typeof fetch = fetch): Promise<AlloOverview> {
+/** prospectPhones: phone key -> the clients that have a prospect with that number (from D1, never shown). */
+export async function exploreAllo(key: string, scheme: AlloScheme, fetchFn: typeof fetch = fetch, prospectPhones: Map<string, Set<string>> = new Map(), now = new Date()): Promise<AlloOverview> {
   const errors: string[] = [];
   const safe = async (label: string, run: () => Promise<unknown>): Promise<unknown> => {
     try {
@@ -154,42 +182,105 @@ export async function exploreAllo(key: string, scheme: AlloScheme, fetchFn: type
     }
   };
   const get = (path: string) => safe(path.split("?")[0], () => alloGet<unknown>(key, scheme, path, fetchFn));
+  const search = (label: string, body: Json) => safe(`recherche ${label}`, () => alloSearchItems<unknown>(key, scheme, { page: 1, size: 1, ...body }, fetchFn));
+  const count = async (label: string, body: Json) => pageTotal(await search(label, { type: "CALL", ...body }));
 
   const me = obj(obj(await get("/me")).data);
-  const users = dataList(await get("/users")).map((u) => ({ name: str(u.name), email: str(u.email), role: str(u.role), status: str(u.status) }));
-  const allNumbers = dataList(await get("/numbers")).filter((n) => n.number);
-  if (allNumbers.length > MAX_NUMBERS) errors.push(`${allNumbers.length} lignes Allo : seules les ${MAX_NUMBERS} premières sont comptées.`);
+  const rawUsers = dataList(await get("/users"));
+  const rawNumbers = dataList(await get("/numbers")).filter((n) => n.number);
 
-  let conversationShape: string[] = [];
+  const totals = {
+    calls: await count("appels", {}),
+    sms: pageTotal(await search("SMS", { type: "SMS" })),
+    outbound: await count("sortants", { direction: "OUTBOUND" }),
+    answered: await count("répondus", { result: "ANSWERED" }),
+    voicemail: await count("messagerie", { result: "VOICEMAIL" }),
+  };
+  const firstCall = str(dataList(await search("premier appel", { type: "CALL", sort: "DATE_ASC" }))[0]?.date) || null;
+  const lastCall = str(dataList(await search("dernier appel", { type: "CALL", sort: "DATE_DESC" }))[0]?.date) || null;
+
+  const users: AlloOverview["users"] = [];
+  for (const u of rawUsers) users.push({ id: str(u.id), name: str(u.name), role: str(u.role), status: str(u.status), calls: await count(`appels de ${str(u.name)}`, { user_id: str(u.id) }) });
   const numbers: AlloOverview["numbers"] = [];
-  for (const n of allNumbers.slice(0, MAX_NUMBERS)) {
-    const q = `allo_number=${encodeURIComponent(str(n.number))}`;
-    const first = await get(`/conversations?${q}&page=1&size=1`);
-    const total = pageTotal(first);
-    if (!conversationShape.length && dataList(first)[0]) conversationShape = shapeOf(dataList(first)[0]);
-    const last = total && total > 1 ? await get(`/conversations?${q}&page=${total}&size=1`) : first;
+  for (const n of rawNumbers.slice(0, 8))
     numbers.push({
       number: str(n.number),
       name: str(n.name),
-      type: str(n.type),
       users: (Array.isArray(n.users) ? (n.users as Json[]) : []).map((u) => str(u.name)).join(", "),
-      conversations: total,
-      newest: activityOf(dataList(first)[0]),
-      oldest: activityOf(dataList(last)[0]),
+      calls: await count(`appels de la ligne ${str(n.number)}`, { allo_number: str(n.number) }),
     });
+
+  let months: AlloOverview["months"] = [];
+  if (firstCall && lastCall) {
+    let list = monthsBetween(firstCall, lastCall);
+    if (list.length > MAX_MONTHS) {
+      errors.push(`${list.length} mois d'historique : seuls les ${MAX_MONTHS} derniers sont comptés.`);
+      list = list.slice(-MAX_MONTHS);
+    }
+    for (const m of list) months.push({ month: m, calls: await count(`mois ${m}`, { date: { from: `${m}-01`, to: lastDay(m) } }) });
   }
 
-  // One call item, for its structure only. The search body is not fully documented: errors are shown, not fatal.
-  const search = await safe("/conversations/items/search", () => alloSearchItems<unknown>(key, scheme, { page: 1, size: 1 }, fetchFn));
-  const item = dataList(search)[0];
+  const tags = dataList(await get("/tags")).map((t) => str(t.name ?? t.key)).filter(Boolean);
+  const people = {
+    total: pageTotal(await safe("contacts", () => alloSearchPeople<unknown>(key, scheme, { page: 1, size: 1 }, fetchFn))),
+    withEmail: pageTotal(await safe("contacts avec e-mail", () => alloSearchPeople<unknown>(key, scheme, { page: 1, size: 1, filters: { email: "@" } }, fetchFn))),
+  };
+
+  // A sample of the 100 latest calls: counts only.
+  const sampleRes = await safe("échantillon", () => alloSearchItems<unknown>(key, scheme, { page: 1, size: 100, type: "CALL", sort: "DATE_DESC" }, fetchFn));
+  const calls = dataList(sampleRes);
+  let matchOne = 0;
+  let matchSeveral = 0;
+  for (const c of calls) {
+    const clients = prospectPhones.get(phoneKey(c.contact_number));
+    if (!clients) continue;
+    if (clients.size === 1) matchOne++;
+    else matchSeveral++;
+  }
+  const tagsOf = (c: Json) => (Array.isArray(c.tags) ? c.tags.map(String) : []);
+  const sample = {
+    size: calls.length,
+    withContact: calls.filter((c) => Array.isArray(c.contacts) && c.contacts.length > 0).length,
+    withTags: calls.filter((c) => tagsOf(c).length > 0).length,
+    tagCounts: countBy(calls.flatMap(tagsOf)).slice(0, 30),
+    results: countBy(calls.map((c) => str(c.result) || "—")),
+    withExtractedEmail: calls.filter((c) => {
+      const e = obj(obj(c.extracted_data).contact).emails;
+      return Array.isArray(e) && e.length > 0;
+    }).length,
+    matchOne,
+    matchSeveral,
+    matchNone: calls.length - matchOne - matchSeveral,
+  };
 
   return {
     team: str(obj(me.team).name),
     scopes: Array.isArray(me.scopes) ? me.scopes.map(String) : [],
     users,
     numbers,
-    items: { total: pageTotal(search), shape: item ? shapeOf(item) : [] },
-    conversationShape,
+    totals,
+    firstCall,
+    lastCall,
+    months,
+    tags,
+    people,
+    sample,
+    callShape: calls[0] ? shapeOf(calls[0]) : [],
     errors,
   };
+}
+
+/** Prospect phone keys of active clients, for matching Allo calls (never shown). */
+export async function prospectPhoneIndex(db: Db): Promise<Map<string, Set<string>>> {
+  const { results } = await db
+    .prepare("SELECT p.client_id, p.phone FROM prospects p JOIN clients c ON c.id = p.client_id WHERE c.status = 'active' AND p.phone IS NOT NULL AND p.source <> 'demo'")
+    .all<{ client_id: string; phone: string }>();
+  const out = new Map<string, Set<string>>();
+  for (const r of results) {
+    const k = phoneKey(r.phone);
+    if (!k) continue;
+    if (!out.has(k)) out.set(k, new Set());
+    out.get(k)!.add(r.client_id);
+  }
+  return out;
 }

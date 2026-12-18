@@ -3,7 +3,7 @@
 import { env } from "cloudflare:workers";
 import AppLayout from "../../layouts/AppLayout.astro";
 import { field, frDate } from "../../lib/http.ts";
-import { AlloError, exploreAllo, getAlloAccount, getAlloKey, setAlloKey, type AlloOverview } from "../../lib/allo.ts";
+import { AlloError, exploreAllo, getAlloAccount, getAlloKey, prospectPhoneIndex, setAlloKey, type AlloOverview } from "../../lib/allo.ts";
 
 let ok = "";
 let error = "";
@@ -17,7 +17,7 @@ if (Astro.request.method === "POST") {
     } else if (field(form, "action") === "explore") {
       const k = await getAlloKey(env.DB, env.ENC_KEY);
       if (!k) throw new AlloError("Pas encore de clé Allo.", 0);
-      overview = await exploreAllo(k.key, k.scheme);
+      overview = await exploreAllo(k.key, k.scheme, fetch, await prospectPhoneIndex(env.DB));
     }
   } catch (e) {
     if (!(e instanceof AlloError)) throw e;
@@ -26,6 +26,7 @@ if (Astro.request.method === "POST") {
 }
 const account = await getAlloAccount(env.DB);
 const day = (iso: string | null) => (iso ? frDate(iso) : "—");
+const n = (v: number | null) => (v == null ? "?" : v.toLocaleString("fr-BE"));
 ---
 
 <AppLayout title="Allo">
@@ -101,40 +102,32 @@ const day = (iso: string | null) => (iso ? frDate(iso) : "—");
         <p>
           Équipe : <strong>{overview.team || "—"}</strong> · Permissions : {overview.scopes.join(", ") || "—"}
         </p>
-        <h3>Utilisateurs ({overview.users.length})</h3>
-        <p>{overview.users.map((u) => `${u.name} (${u.role.toLowerCase()}${u.status && u.status !== "ACTIVE" ? `, ${u.status.toLowerCase()}` : ""})`).join(" · ") || "—"}</p>
-        <h3>Lignes Allo ({overview.numbers.length})</h3>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Ligne</th>
-                <th>Nom</th>
-                <th>Utilisée par</th>
-                <th>Conversations</th>
-                <th>Plus récente</th>
-                <th>Plus ancienne</th>
-              </tr>
-            </thead>
-            <tbody>
-              {overview.numbers.map((n) => (
-                <tr>
-                  <td style="white-space:nowrap">{n.number}</td>
-                  <td>{n.name || "—"}</td>
-                  <td>{n.users || "—"}</td>
-                  <td>{n.conversations ?? "?"}</td>
-                  <td style="white-space:nowrap">{day(n.newest)}</td>
-                  <td style="white-space:nowrap">{day(n.oldest)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <h3>Éléments de conversation (appels et SMS) : {overview.items.total ?? "?"}</h3>
-        <h3>Structure d'une conversation</h3>
-        <pre style="white-space:pre-wrap;font-size:12px">{overview.conversationShape.join("\n") || "Aucune conversation."}</pre>
+        <h3>Appels : {n(overview.totals.calls)}</h3>
+        <p>
+          Du {day(overview.firstCall)} au {day(overview.lastCall)} · sortants {n(overview.totals.outbound)} · répondus {n(overview.totals.answered)} · messagerie (entrants)
+          {" "}{n(overview.totals.voicemail)} · SMS {n(overview.totals.sms)}
+        </p>
+        <h3>Appels par mois</h3>
+        <p>{overview.months.map((m) => `${m.month} : ${n(m.calls)}`).join(" · ") || "—"}</p>
+        <h3>Par utilisateur</h3>
+        <p>{overview.users.map((u) => `${u.name} (${u.role.toLowerCase()}${u.status && u.status !== "ACTIVE" ? `, ${u.status.toLowerCase()}` : ""}) : ${n(u.calls)}`).join(" · ") || "—"}</p>
+        <h3>Par ligne Allo</h3>
+        <p>{overview.numbers.map((l) => `${l.number}${l.name ? ` ${l.name}` : ""}${l.users ? ` (${l.users})` : ""} : ${n(l.calls)}`).join(" · ") || "—"}</p>
+        <h3>Étiquettes (tags) du compte ({overview.tags.length})</h3>
+        <p>{overview.tags.join(" · ") || "—"}</p>
+        <h3>Contacts Allo</h3>
+        <p>{n(overview.people.total)} contacts, dont {n(overview.people.withEmail)} avec un e-mail</p>
+        <h3>Échantillon : les {overview.sample.size} derniers appels</h3>
+        <p>
+          Avec un contact Allo {overview.sample.withContact} · avec étiquette {overview.sample.withTags} · e-mail repéré dans la conversation {overview.sample.withExtractedEmail}
+        </p>
+        <p>Résultats : {overview.sample.results.map(([k, v]) => `${k} ${v}`).join(" · ")}</p>
+        <p>Étiquettes : {overview.sample.tagCounts.map(([k, v]) => `${k} ${v}`).join(" · ") || "aucune"}</p>
+        <p>
+          Numéro d'un prospect Runia : d'un seul client <strong>{overview.sample.matchOne}</strong> · de plusieurs clients {overview.sample.matchSeveral} · aucun {overview.sample.matchNone}
+        </p>
         <h3>Structure d'un appel</h3>
-        <pre style="white-space:pre-wrap;font-size:12px">{overview.items.shape.join("\n") || "Pas lu."}</pre>
+        <pre style="white-space:pre-wrap;font-size:12px">{overview.callShape.join("\n") || "Pas lu."}</pre>
       </div>
     )
   }
