@@ -74,8 +74,8 @@ const monthCount = [...byDay.entries()].filter(([d]) => d.slice(0, 7) === month)
       <>
         <div class="spread" style="margin-bottom:12px">
           <a class="btn small secondary" href={`?vue=calendrier&mois=${addMonths(month, -1)}`}>← {frMonth(addMonths(month, -1))}</a>
-          <strong style="font-size:17px;text-transform:capitalize">
-            {frMonth(month)} · {monthCount} rendez-vous
+          <strong style="font-size:17px">
+            <span style="text-transform:capitalize">{frMonth(month)}</span> · {monthCount} rendez-vous
           </strong>
           <a class="btn small secondary" href={`?vue=calendrier&mois=${addMonths(month, 1)}`}>{frMonth(addMonths(month, 1))} →</a>
         </div>
