@@ -1,0 +1,141 @@
+---
+// Allo: the calling tool Runia used before Flunter. Key (encrypted) and a read-only explorer, before the import of the old calls.
+import { env } from "cloudflare:workers";
+import AppLayout from "../../layouts/AppLayout.astro";
+import { field, frDate } from "../../lib/http.ts";
+import { AlloError, exploreAllo, getAlloAccount, getAlloKey, setAlloKey, type AlloOverview } from "../../lib/allo.ts";
+
+let ok = "";
+let error = "";
+let overview: AlloOverview | null = null;
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  try {
+    if (field(form, "action") === "key") {
+      const c = await setAlloKey(env.DB, env.ENC_KEY, String(form.get("key") ?? ""));
+      ok = `Clé Allo vérifiée et enregistrée (${c.team}).`;
+    } else if (field(form, "action") === "explore") {
+      const k = await getAlloKey(env.DB, env.ENC_KEY);
+      if (!k) throw new AlloError("Pas encore de clé Allo.", 0);
+      overview = await exploreAllo(k.key, k.scheme);
+    }
+  } catch (e) {
+    if (!(e instanceof AlloError)) throw e;
+    error = e.message;
+  }
+}
+const account = await getAlloAccount(env.DB);
+const day = (iso: string | null) => (iso ? frDate(iso) : "—");
+---
+
+<AppLayout title="Allo">
+  <p class="sub" style="margin-bottom:8px"><a href="/admin/sante">← Santé</a></p>
+  <h1>Allo (historique)</h1>
+  <p class="sub">
+    L'outil d'appel utilisé par Runia avant Flunter (jusqu'au 4/12). Runia OS le lit seulement, pour récupérer l'historique des appels. Étape 1 : enregistrer la clé
+    et explorer le compte (volumes et structure, sans données de prospect). Étape 2 : importer les anciens appels.
+  </p>
+  {ok && <div class="flash ok">{ok}</div>}
+  {error && <div class="flash error">{error}</div>}
+
+  <div class="grid-2">
+    <div class="card">
+      <strong>Connexion</strong>
+      {
+        account ? (
+          <dl class="facts" style="margin-top:12px">
+            <dt>Équipe</dt>
+            <dd>{account.team_name ?? "—"}</dd>
+            <dt>Clé</dt>
+            <dd>…{account.key_last4}</dd>
+            <dt>Ajoutée le</dt>
+            <dd>{frDate(account.connected_at)}</dd>
+            <dt>Permissions</dt>
+            <dd style="font-size:12.5px">{account.scopes || "—"}</dd>
+          </dl>
+        ) : (
+          <p class="muted" style="margin:10px 0 0">Pas encore de clé Allo.</p>
+        )
+      }
+    </div>
+    <div class="card">
+      <strong>{account ? "Remplacer la clé" : "Ajouter la clé"}</strong>
+      <form method="post" style="margin-top:12px" autocomplete="off">
+        <input type="hidden" name="action" value="key" />
+        <label for="key">Clé API Allo</label>
+        <input id="key" name="key" type="password" required autocomplete="off" />
+        <button class="btn" type="submit">Vérifier et enregistrer</button>
+      </form>
+      <p class="muted" style="font-size:13px;margin:10px 0 0">
+        Dans Allo : Paramètres → API (rôle Admin ou Manager), avec les permissions de lecture des conversations, des contacts, des utilisateurs et des numéros. La clé est
+        vérifiée par une lecture, puis chiffrée. Seuls ses 4 derniers caractères restent visibles.
+      </p>
+    </div>
+  </div>
+
+  {
+    account && (
+      <div class="card" style="margin-top:16px">
+        <strong>Explorer le compte Allo</strong>
+        <p class="muted" style="font-size:13px;margin:6px 0 10px">
+          Lecture seule : utilisateurs, lignes Allo, nombre de conversations par ligne et leurs dates. Aucune donnée de prospect n'est affichée, seulement la structure
+          d'une conversation et d'un appel.
+        </p>
+        <form method="post">
+          <input type="hidden" name="action" value="explore" />
+          <button class="btn secondary" type="submit">Lire le compte Allo</button>
+        </form>
+      </div>
+    )
+  }
+  {
+    overview && (
+      <div class="card" style="margin-top:16px" id="apercu">
+        {overview.errors.length > 0 && (
+          <div class="flash error">
+            {overview.errors.map((e) => (
+              <div>{e}</div>
+            ))}
+          </div>
+        )}
+        <p>
+          Équipe : <strong>{overview.team || "—"}</strong> · Permissions : {overview.scopes.join(", ") || "—"}
+        </p>
+        <h3>Utilisateurs ({overview.users.length})</h3>
+        <p>{overview.users.map((u) => `${u.name} (${u.role.toLowerCase()}${u.status && u.status !== "ACTIVE" ? `, ${u.status.toLowerCase()}` : ""})`).join(" · ") || "—"}</p>
+        <h3>Lignes Allo ({overview.numbers.length})</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Ligne</th>
+                <th>Nom</th>
+                <th>Utilisée par</th>
+                <th>Conversations</th>
+                <th>Plus récente</th>
+                <th>Plus ancienne</th>
+              </tr>
+            </thead>
+            <tbody>
+              {overview.numbers.map((n) => (
+                <tr>
+                  <td style="white-space:nowrap">{n.number}</td>
+                  <td>{n.name || "—"}</td>
+                  <td>{n.users || "—"}</td>
+                  <td>{n.conversations ?? "?"}</td>
+                  <td style="white-space:nowrap">{day(n.newest)}</td>
+                  <td style="white-space:nowrap">{day(n.oldest)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <h3>Éléments de conversation (appels et SMS) : {overview.items.total ?? "?"}</h3>
+        <h3>Structure d'une conversation</h3>
+        <pre style="white-space:pre-wrap;font-size:12px">{overview.conversationShape.join("\n") || "Aucune conversation."}</pre>
+        <h3>Structure d'un appel</h3>
+        <pre style="white-space:pre-wrap;font-size:12px">{overview.items.shape.join("\n") || "Pas lu."}</pre>
+      </div>
+    )
+  }
+</AppLayout>

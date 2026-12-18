@@ -38,7 +38,7 @@ merging `develop` into `main`.
    `tests/isolation.test.ts`.
 2. **Attribution first.** A provider event whose client is not certain keeps `client_id = NULL`
    ("À attribuer", admin only). Never guess a client.
-3. **Read only.** Runia OS never writes to Lemlist or Flunter.
+3. **Read only.** Runia OS never writes to Lemlist, Flunter or Allo.
 4. **Counting.** Data read from a provider is unique on its external id (`email_events`:
    `(client_id, external_id)`; `calls`, `meetings`, `follow_ups`: `(source, external_id)`), so
    processing an event twice stores it once. A Lemlist "interested" lead is not a meeting until a setter confirms a booking.
@@ -79,7 +79,10 @@ merging `develop` into `main`.
   workspace go to its client (`follow_ups.flunter_workspace_id`). Setters are linked to
   Flunter users by the same email, or by hand. Outcome label with "mail" (never a voicemail) → Demandes de mail; "success" group → À traiter,
   where the setter adds the meeting date (`confirmMeeting` copies the booking call's date and summary).
-  `src/lib/privacy.ts` (delete a client or a prospect forever), `src/lib/health.ts` (`/admin/sante`).
+- `src/lib/allo.ts`: Allo, the calling tool Runia used before Flunter (until 4/12/2026). Read only (GETs + the documented items search),
+  encrypted key (`allo_account`; scheme `Api-Key`, or the bare key for older keys), explorer on `/admin/allo` (counts per Allo line,
+  structure only). Docs: https://www.withallo.com/docs. The import of the old calls comes next, built on what the explorer shows.
+- `src/lib/privacy.ts` (delete a client or a prospect forever), `src/lib/health.ts` (`/admin/sante`).
 - `src/worker.ts`: Worker entry (Astro's `fetch` + the cron `scheduled` handler: the 15-minute cron alternates Lemlist (:00, :30) and
   Flunter (:15, :45) so each run stays under the Workers Free per-run limits; weekly email Monday mornings, retried hourly 07:00–11:00 UTC).
 - `src/lib/*` is plain TypeScript with `.ts` import extensions and no Astro imports, so tests run in

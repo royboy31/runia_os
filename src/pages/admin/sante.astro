@@ -34,6 +34,11 @@ const cronLate = !r.counts.last_cron || now - Date.parse(r.counts.last_cron) > 3
       <div class="value" style="font-size:20px">{r.counts.flunter_key ? "Clé enregistrée" : "Pas de clé"}</div>
       <div class="hint">{fmtInt(r.counts.flunter_calls)} appels importés · gérer →</div>
     </a>
+    <a class="tile" href="/admin/allo" style="text-decoration:none;color:inherit">
+      <div class="label">Allo (historique)</div>
+      <div class="value" style="font-size:20px">{r.counts.allo_key ? "Clé enregistrée" : "Pas de clé"}</div>
+      <div class="hint">Ancien outil d'appel · gérer →</div>
+    </a>
     <div class="tile">
       <div class="label">E-mails hebdo envoyés</div>
       <div class="value" style="font-size:20px">{fmtInt(r.weekly.n)}</div>
