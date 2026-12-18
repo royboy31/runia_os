@@ -93,7 +93,7 @@ merging `develop` into `main`.
 Built: Lemlist sync, all client screens (dashboard with « Cibles » per Lemlist campaign, prospects with per-lead numbers, rendez-vous with qualification/attendance and
 prospect history, À recontacter / Demandes de mail with CSV, résultats), setter screens (mes chiffres,
 classement, À traiter, rendez-vous de demain), admin (clients overview, prospects, rendez-vous + billable count,
-classement + goals, À attribuer).
+classement + goals, À attribuer; meetings added by hand for leads who booked by email, `meetings.added_by`).
 Flunter sync built (calls, callbacks, email requests; meetings via À traiter), workspace by workspace, one workspace per client
 (Guillaume, 14/12). Open with Runia: where setters record the meeting date. Brevo emails are built but off until the key and sender domain exist
 (links are shown to the admin meanwhile). Everyone can change their password at `/compte`.

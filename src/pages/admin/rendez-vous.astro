@@ -3,10 +3,10 @@
 // Admins correct moves and cancellations here (no calendar sync in V1).
 import { env } from "cloudflare:workers";
 import AppLayout from "../../layouts/AppLayout.astro";
-import { isBillable, listMeetings, MeetingError, prospectName, updateMeetingSchedule } from "../../lib/meetings.ts";
-import { listClients } from "../../lib/admin.ts";
+import { addMeetingByHand, isBillable, listMeetings, MeetingError, prospectName, updateMeetingSchedule } from "../../lib/meetings.ts";
+import { listClients, listUsers } from "../../lib/admin.ts";
 import { field } from "../../lib/http.ts";
-import { frDateTime, frMonth, lastMonths, localDate, monthRange } from "../../lib/time.ts";
+import { frDateTime, frMonth, lastMonths, localDate, MEETING_TIMEZONES, monthRange, TZ } from "../../lib/time.ts";
 import { attendanceLabel, fmtInt, qualificationLabel, STATUS_BADGE, STATUS_LABEL } from "../../lib/labels.ts";
 
 let error = "";
@@ -14,8 +14,22 @@ let ok = "";
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   try {
-    await updateMeetingSchedule(env.DB, field(form, "meeting"), { status: field(form, "status"), date: field(form, "date"), time: field(form, "time") });
-    ok = "Rendez-vous mis à jour.";
+    if (field(form, "action") === "add") {
+      await addMeetingByHand(env.DB, Astro.locals.user!.id, {
+        clientId: field(form, "client"),
+        email: field(form, "email"),
+        date: field(form, "date"),
+        time: field(form, "time"),
+        timezone: field(form, "timezone"),
+        setterUserId: field(form, "setter"),
+        bookedOn: field(form, "booked_on"),
+        note: field(form, "note"),
+      });
+      ok = "Rendez-vous ajouté à la main. Il compte comme les autres et apparaît chez le client.";
+    } else {
+      await updateMeetingSchedule(env.DB, field(form, "meeting"), { status: field(form, "status"), date: field(form, "date"), time: field(form, "time") });
+      ok = "Rendez-vous mis à jour.";
+    }
   } catch (e) {
     if (!(e instanceof MeetingError)) throw e;
     error = e.message;
@@ -23,6 +37,8 @@ if (Astro.request.method === "POST") {
 }
 
 const clients = await listClients(env.DB);
+const setters = (await listUsers(env.DB, { staffOnly: true })).filter((u) => u.role === "setter" && u.active);
+const today = localDate(new Date());
 // The next 2 months (upcoming meetings), then the last 12, newest first.
 const months = [...nextMonths(2).reverse(), ...lastMonths(12)];
 function nextMonths(n: number) {
@@ -68,6 +84,59 @@ const query = (extra: Record<string, string>) => new URLSearchParams({ mois: mon
       <button class="btn" type="submit">Afficher</button>
     </form>
   </div>
+
+  <details class="card" style="padding:14px 16px;margin-bottom:16px">
+    <summary class="btn secondary">Ajouter un rendez-vous à la main</summary>
+    <p class="sub" style="margin:12px 0">Pour un prospect qui a pris rendez-vous par e-mail, sans appel. Le rendez-vous est marqué « ajouté à la main ».</p>
+    <form method="post" action={`?${query({})}`}>
+      <input type="hidden" name="action" value="add" />
+      <div class="row">
+        <div>
+          <label for="add-client">Client</label>
+          <select id="add-client" name="client" required>
+            <option value="">Choisir…</option>
+            {clients.filter((c) => c.status === "active").map((c) => <option value={c.id} selected={c.id === client?.id}>{c.name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label for="add-email">E-mail du prospect</label>
+          <input id="add-email" name="email" type="email" required maxlength="200" />
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="add-date">Date du rendez-vous</label>
+          <input id="add-date" name="date" type="date" required />
+        </div>
+        <div>
+          <label for="add-time">Heure</label>
+          <input id="add-time" name="time" type="time" required />
+        </div>
+        <div>
+          <label for="add-tz">Fuseau horaire</label>
+          <select id="add-tz" name="timezone">
+            {MEETING_TIMEZONES.map((tz) => <option value={tz} selected={tz === TZ}>{tz}</option>)}
+          </select>
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="add-booked">Pris le</label>
+          <input id="add-booked" name="booked_on" type="date" value={today} max={today} />
+        </div>
+        <div>
+          <label for="add-setter">Setter (facultatif)</label>
+          <select id="add-setter" name="setter">
+            <option value="">Personne</option>
+            {setters.map((s) => <option value={s.id}>{s.name}</option>)}
+          </select>
+        </div>
+      </div>
+      <label for="add-note">Note (facultatif)</label>
+      <input id="add-note" name="note" maxlength="1000" placeholder="Ex. : a répondu au mail du 12/12" />
+      <button class="btn" type="submit">Ajouter le rendez-vous</button>
+    </form>
+  </details>
 
   <div class="tiles small">
     <div class="tile">
@@ -122,7 +191,10 @@ const query = (extra: Record<string, string>) => new URLSearchParams({ mois: mon
                     {prospectName(m)}
                     {m.company && <div class="muted" style="font-size:12.5px">{m.company}</div>}
                   </td>
-                  <td>{m.setter_name ?? "—"}</td>
+                  <td>
+                    {m.setter_name ?? "—"}
+                    {m.added_by_name && <div class="muted" style="font-size:12.5px">Ajouté à la main par {m.added_by_name}</div>}
+                  </td>
                   <td>
                     <span class={`badge ${STATUS_BADGE[m.status]}`}>{STATUS_LABEL[m.status]}</span>
                   </td>

@@ -35,16 +35,19 @@ export interface MeetingRow {
   client_note: string | null;
   call_summary: string | null;
   recording_url: string | null;
+  /** Name of the admin who added it by hand, else null. */
+  added_by_name: string | null;
 }
 
 const MEETING_SELECT = `
 SELECT m.id, m.client_id, c.name AS client_name, m.prospect_id, p.first_name, p.last_name, p.company, p.email, p.phone, p.job_title,
        u.name AS setter_name, m.setter_user_id, m.source, m.call_at, m.meeting_at, m.timezone, m.status, m.qualification,
-       m.qualification_reason, m.attendance, m.client_note, m.call_summary, m.recording_url
+       m.qualification_reason, m.attendance, m.client_note, m.call_summary, m.recording_url, ab.name AS added_by_name
   FROM meetings m
   JOIN prospects p ON p.id = m.prospect_id
   JOIN clients c ON c.id = m.client_id
-  LEFT JOIN users u ON u.id = m.setter_user_id`;
+  LEFT JOIN users u ON u.id = m.setter_user_id
+  LEFT JOIN users ab ON ab.id = m.added_by`;
 
 export const prospectName = (p: { first_name: string | null; last_name: string | null; email?: string | null }) =>
   [p.first_name, p.last_name].filter(Boolean).join(" ") || p.email || "Contact sans nom";
@@ -329,6 +332,50 @@ export async function confirmMeeting(
        VALUES (?, ?, ?, ?, 'manual', ?, ?, ?, ?, ?)`,
     )
     .bind(id, p.client_id, p.id, setterUserId, call?.called_at ?? nowIso(), meetingAt, input.timezone, call?.summary ?? null, call?.recording_url ?? null)
+    .run();
+  if (!res.meta.changes) throw new MeetingError("Ce rendez-vous est déjà enregistré.");
+  return id;
+}
+
+/**
+ * An admin adds a meeting by hand, for a lead who booked by email (no call to confirm in À traiter). The prospect is
+ * found by email among the client's prospects, never in another client. The meeting is marked as added by this admin.
+ */
+export async function addMeetingByHand(
+  db: Db,
+  adminUserId: string,
+  input: { clientId: string; email: string; date: string; time: string; timezone: string; setterUserId?: string; bookedOn?: string; note?: string },
+): Promise<string> {
+  if (!isValidTimezone(input.timezone)) throw new MeetingError("Fuseau horaire invalide.");
+  let meetingAt: string;
+  let bookedAt = nowIso();
+  try {
+    meetingAt = zonedToUtc(input.date, input.time, input.timezone);
+    if (input.bookedOn) bookedAt = zonedToUtc(input.bookedOn, "12:00", input.timezone);
+  } catch {
+    throw new MeetingError("Indique des dates valides.");
+  }
+  if (bookedAt > nowIso()) throw new MeetingError("La date de prise du rendez-vous ne peut pas être dans le futur.");
+  const client = await db.prepare("SELECT 1 FROM clients WHERE id = ? AND status = 'active'").bind(input.clientId).first();
+  if (!client) throw new MeetingError("Client introuvable ou archivé.");
+  const email = input.email.trim().toLowerCase();
+  if (!email.includes("@")) throw new MeetingError("Indique l'e-mail du prospect.");
+  const p = await db
+    .prepare("SELECT min(id) AS id FROM prospects INDEXED BY prospects_email WHERE lower(email) = ? AND client_id = ?")
+    .bind(email, input.clientId)
+    .first<{ id: string | null }>();
+  if (!p?.id) throw new MeetingError("Aucun prospect de ce client n'a cet e-mail. Vérifie l'adresse, ou attends la prochaine synchronisation Lemlist.");
+  const setter = input.setterUserId || null;
+  if (setter && !(await db.prepare("SELECT 1 FROM users WHERE id = ? AND role = 'setter' AND active = 1").bind(setter).first())) {
+    throw new MeetingError("Setter introuvable.");
+  }
+  const id = crypto.randomUUID();
+  const res = await db
+    .prepare(
+      `INSERT OR IGNORE INTO meetings (id, client_id, prospect_id, setter_user_id, source, call_at, meeting_at, timezone, call_summary, added_by)
+       VALUES (?, ?, ?, ?, 'manual', ?, ?, ?, ?, ?)`,
+    )
+    .bind(id, input.clientId, p.id, setter, bookedAt, meetingAt, input.timezone, input.note?.trim().slice(0, 1000) || null, adminUserId)
     .run();
   if (!res.meta.changes) throw new MeetingError("Ce rendez-vous est déjà enregistré.");
   return id;

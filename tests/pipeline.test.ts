@@ -6,6 +6,7 @@ import { createTestDb } from "./d1-shim.ts";
 import { createClient, inviteUser } from "../src/lib/admin.ts";
 import { seedDemo, clearDemo } from "../src/lib/demo.ts";
 import {
+  addMeetingByHand,
   attributeCall,
   confirmMeeting,
   dismissProspect,
@@ -94,6 +95,30 @@ test("À traiter: confirming a meeting removes the lead, a second confirmation i
   await dismissProspect(db, lead.prospect_id);
   assert.equal((await listToTriage(db)).length, before.length - 1);
   await assert.rejects(() => confirmMeeting(db, setter, { ...input, timezone: "Mars/Olympus" }), /Fuseau/);
+});
+
+test("an admin adds a meeting by hand: found by email in that client only, marked, counted, never twice", async () => {
+  const { db, a, setter } = await setup();
+  const b = await createClient(db, { name: "Client B" });
+  const { userId: admin } = await inviteUser(db, { email: "admin@runia.test", name: "Admin Runia", role: "admin" });
+  await db.prepare("INSERT INTO prospects (id, client_id, source, first_name, email) VALUES ('pa', ?, 'lemlist', 'Alice', 'alice@exemple.test')").bind(a).run();
+  const input = { clientId: a, email: " Alice@Exemple.test ", date: "2027-01-12", time: "10:30", timezone: "Europe/Brussels", setterUserId: setter, bookedOn: "2026-12-10", note: "Réponse au mail" };
+
+  await assert.rejects(addMeetingByHand(db, admin, { ...input, clientId: b }), MeetingError, "another client's prospect is never used");
+  await assert.rejects(addMeetingByHand(db, admin, { ...input, email: "inconnu@exemple.test" }), MeetingError);
+  await assert.rejects(addMeetingByHand(db, admin, { ...input, setterUserId: admin }), MeetingError, "only a setter can be credited");
+  await assert.rejects(addMeetingByHand(db, admin, { ...input, bookedOn: "2999-01-01" }), MeetingError);
+
+  const id = await addMeetingByHand(db, admin, input);
+  const m = (await listMeetings(db, { clientId: a, prospectId: "pa", when: "all" }))[0];
+  assert.equal(m.id, id);
+  assert.equal(m.meeting_at, "2027-01-12T09:30:00.000Z");
+  assert.equal(m.call_at, "2026-12-10T11:00:00.000Z");
+  assert.equal(m.setter_user_id, setter);
+  assert.equal(m.added_by_name, "Admin Runia");
+  assert.equal(m.call_summary, "Réponse au mail");
+  await assert.rejects(addMeetingByHand(db, admin, input), /déjà enregistré/);
+  assert.equal((await listMeetings(db, { clientId: b, when: "all" })).length, 0);
 });
 
 test("moving a meeting keeps its time zone", async () => {
