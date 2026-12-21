@@ -1,7 +1,6 @@
 ---
 // Team leaderboard for a month. Admins can edit each setter's monthly goal.
-import type { SetterStats } from "../lib/team.ts";
-import { POINTS_PER_MEETING } from "../lib/team.ts";
+import type { PointsRule, SetterStats } from "../lib/team.ts";
 import { frDuration } from "../lib/time.ts";
 import { fmtInt } from "../lib/labels.ts";
 
@@ -9,8 +8,9 @@ interface Props {
   rows: SetterStats[];
   meId?: string;
   editGoals?: boolean;
+  rule: PointsRule;
 }
-const { rows, meId, editGoals = false } = Astro.props;
+const { rows, meId, editGoals = false, rule } = Astro.props;
 const medal = ["🥇", "🥈", "🥉"];
 ---
 
@@ -76,4 +76,6 @@ const medal = ["🥇", "🥈", "🥉"];
     <div class="card muted">Aucun commercial actif pour le moment.</div>
   )
 }
-<p class="muted" style="font-size:13px">1 rendez-vous pris = {POINTS_PER_MEETING} points (règle provisoire, à confirmer par Runia). Les rendez-vous annulés ne comptent pas.</p>
+<p class="muted" style="font-size:13px">
+  1 rendez-vous pris = {rule.perMeeting} point{rule.perMeeting > 1 ? "s" : ""}{rule.perBillable > 0 && <>, + {rule.perBillable} quand le client le marque qualifié et honoré</>}. Les rendez-vous annulés ne comptent pas.
+</p>

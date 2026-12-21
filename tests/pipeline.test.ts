@@ -148,6 +148,21 @@ test("leaderboard: points per meeting, sorted, cancelled meetings left out", asy
   assert.equal(total, notCancelled);
 });
 
+test("leaderboard: the admin's points rule (per meeting + bonus when qualified and attended)", async () => {
+  const { getPointsRule, setPointsRule } = await import("../src/lib/team.ts");
+  const { db } = await setup();
+  const range = { from: "2000-01-01T00:00:00Z", to: "2100-01-01T00:00:00Z" };
+  assert.deepEqual(await getPointsRule(db), { perMeeting: 10, perBillable: 0 }); // default until an admin sets it
+  assert.deepEqual(await setPointsRule(db, { perMeeting: 5, perBillable: 20 }), { perMeeting: 5, perBillable: 20 });
+  assert.deepEqual(await getPointsRule(db), { perMeeting: 5, perBillable: 20 });
+  const rows = await setterStats(db, range);
+  for (const r of rows) assert.equal(r.points, r.meetings * 5 + r.qualified_attended * 20);
+  assert.ok(rows.some((r) => r.qualified_attended > 0));
+  for (let i = 1; i < rows.length; i++) assert.ok(rows[i - 1].points >= rows[i].points);
+  // Out-of-range values are clamped, never negative.
+  assert.deepEqual(await setPointsRule(db, { perMeeting: -3, perBillable: Number.NaN }), { perMeeting: 0, perBillable: 0 });
+});
+
 test("billable = qualified AND attended, per client and month", async () => {
   const { db, a } = await setup();
   const range = { from: "2000-01-01T00:00:00Z", to: "2100-01-01T00:00:00Z" };

@@ -3,7 +3,7 @@
 import { env } from "cloudflare:workers";
 import AppLayout from "../../layouts/AppLayout.astro";
 import Leaderboard from "../../components/Leaderboard.astro";
-import { setSetterGoal, setterStats } from "../../lib/team.ts";
+import { getPointsRule, setPointsRule, setSetterGoal, setterStats } from "../../lib/team.ts";
 import { listUsers } from "../../lib/admin.ts";
 import { field } from "../../lib/http.ts";
 import { frMonth, lastMonths, monthRange } from "../../lib/time.ts";
@@ -11,6 +11,10 @@ import { frMonth, lastMonths, monthRange } from "../../lib/time.ts";
 let ok = "";
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
+  if (field(form, "action") === "points") {
+    const r = await setPointsRule(env.DB, { perMeeting: Number(field(form, "perMeeting")), perBillable: Number(field(form, "perBillable")) });
+    ok = `Règle des points enregistrée : ${r.perMeeting} par rendez-vous pris, ${r.perBillable} de bonus par rendez-vous qualifié et honoré.`;
+  }
   const setters = await listUsers(env.DB, { staffOnly: true });
   const target = setters.find((u) => u.id === field(form, "user") && u.role === "setter");
   if (target) {
@@ -21,7 +25,8 @@ if (Astro.request.method === "POST") {
 }
 const months = lastMonths(12);
 const month = months.includes(Astro.url.searchParams.get("mois") ?? "") ? Astro.url.searchParams.get("mois")! : months[0];
-const rows = await setterStats(env.DB, monthRange(month));
+const rule = await getPointsRule(env.DB);
+const rows = await setterStats(env.DB, monthRange(month), rule);
 ---
 
 <AppLayout title="Classement">
@@ -39,5 +44,24 @@ const rows = await setterStats(env.DB, monthRange(month));
       <button class="btn secondary" type="submit">Afficher</button>
     </form>
   </div>
-  <Leaderboard rows={rows} editGoals />
+  <Leaderboard rows={rows} editGoals rule={rule} />
+
+  <h2>Règle des points</h2>
+  <form method="post" class="card" style="max-width:640px">
+    <input type="hidden" name="action" value="points" />
+    <p class="muted" style="margin-top:0">
+      Le classement trie les commerciaux par points. Les rendez-vous annulés ne comptent jamais. Le changement s'applique à tous les mois, y compris les mois passés.
+    </p>
+    <div class="spread" style="gap:16px;align-items:flex-end;flex-wrap:wrap">
+      <div>
+        <label for="perMeeting">Points par rendez-vous pris</label>
+        <input id="perMeeting" name="perMeeting" type="number" min="0" max="1000" step="1" value={rule.perMeeting} required />
+      </div>
+      <div>
+        <label for="perBillable">Bonus par rendez-vous qualifié et honoré</label>
+        <input id="perBillable" name="perBillable" type="number" min="0" max="1000" step="1" value={rule.perBillable} required />
+      </div>
+      <button class="btn" type="submit">Enregistrer</button>
+    </div>
+  </form>
 </AppLayout>
