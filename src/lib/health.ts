@@ -49,11 +49,10 @@ export async function healthReport(db: Db, now: Date = new Date()) {
                 (SELECT max(last_run_at) FROM lemlist_sync) AS last_cron,
                 (SELECT count(*) FROM users WHERE active = 1 AND password_hash IS NULL AND email NOT LIKE '%.invalid') AS pending_invites,
                 (SELECT count(*) FROM calls WHERE source = 'flunter') AS flunter_calls,
-                (SELECT count(*) FROM flunter_account) AS flunter_key,
-                (SELECT count(*) FROM allo_account) AS allo_key`,
+                (SELECT count(*) FROM flunter_account) AS flunter_key`,
       )
       .bind(iso, weekAgo)
-      .first<{ unattributed: number; feedback_late: number; last_cron: string | null; pending_invites: number; flunter_calls: number; flunter_key: number; allo_key: number }>(),
+      .first<{ unattributed: number; feedback_late: number; last_cron: string | null; pending_invites: number; flunter_calls: number; flunter_key: number }>(),
     db.prepare("SELECT max(sent_at) AS last, count(*) AS n FROM weekly_emails").first<{ last: string | null; n: number }>(),
   ]);
   return { clients: clients.results, counts: counts!, weekly: weekly! };

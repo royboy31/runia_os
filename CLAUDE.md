@@ -38,7 +38,7 @@ merging `develop` into `main`.
    `tests/isolation.test.ts`.
 2. **Attribution first.** A provider event whose client is not certain keeps `client_id = NULL`
    ("À attribuer", admin only). Never guess a client.
-3. **Read only.** Runia OS never writes to Lemlist, Flunter or Allo.
+3. **Read only.** Runia OS never writes to Lemlist or Flunter.
 4. **Counting.** Data read from a provider is unique on its external id (`email_events`:
    `(client_id, external_id)`; `calls`, `meetings`, `follow_ups`: `(source, external_id)`), so
    processing an event twice stores it once. A Lemlist "interested" lead is not a meeting until a setter confirms a booking.
@@ -83,9 +83,8 @@ merging `develop` into `main`.
   workspace go to its client (`follow_ups.flunter_workspace_id`). Setters are linked to
   Flunter users by the same email, or by hand. Outcome label with "mail" (never a voicemail) → Demandes de mail; "success" group → À traiter,
   where the setter adds the meeting date (`confirmMeeting` copies the booking call's date and summary).
-- `src/lib/allo.ts`: Allo, the calling tool Runia used before Flunter (until 4/12/2026). Read only (GETs + the documented items search),
-  encrypted key (`allo_account`; scheme `Api-Key`, or the bare key for older keys), explorer on `/admin/allo` (counts per Allo line,
-  structure only). Docs: https://www.withallo.com/docs. The import of the old calls comes next, built on what the explorer shows.
+- Allo (the calling tool before Flunter): no import. Guillaume (20/12/2026) chose to start from zero with Flunter, since calls
+  can't be tied to a client; the explorer and its key were removed (migration 0017).
 - `src/lib/privacy.ts` (delete a client or a prospect forever), `src/lib/health.ts` (`/admin/sante`).
 - `src/worker.ts`: Worker entry (Astro's `fetch` + the cron `scheduled` handler: the 15-minute cron alternates Lemlist (:00, :30) and
   Flunter (:15, :45) so each run stays under the Workers Free per-run limits; weekly email Monday mornings, retried hourly 07:00–11:00 UTC).
@@ -102,12 +101,13 @@ prospect history, À recontacter / Demandes de mail with CSV, résultats), sette
 classement, À traiter, rendez-vous de demain), admin (clients overview, prospects, rendez-vous + billable count,
 classement + goals, À attribuer; meetings added by hand for leads who booked by email, `meetings.added_by`).
 Flunter sync built (calls, callbacks, email requests; meetings via À traiter), workspace by workspace, one workspace per client
-(Guillaume, 14/12). Open with Runia: where setters record the meeting date. Brevo emails are built but off until the key and sender domain exist
+(Guillaume, 14/12). Setters record the meeting date in À traiter (open with Runia whether that stays the place). Brevo emails are built but off until the key and sender domain exist
 (links are shown to the admin meanwhile). Everyone can change their password at `/compte`.
 Archived clients keep access to their space (mission over, data stays available); deactivate users to cut access. Archived clients are folded apart on the admin Clients page and
 left out of « Tous les clients » in Prospects (shown when chosen); meetings and billing still include them.
 Client Rendez-vous: « Calendrier » tab (month grid, Monday first, coloured by `meetingStage`, ?mois=YYYY-MM).
 Setter dashboard: status summary of all their meetings (`meetingStage`: à venir, avis attendu, facturables, pas qualifiés, no-show, annulés), click to filter.
-Login attempts are limited (5 per email, 20 per IP, 15 min; `login_failures`). Leaderboard points (`POINTS_PER_MEETING`) are a placeholder until Runia decides.
+Login attempts are limited (5 per email, 20 per IP, 15 min; `login_failures`). Leaderboard points: rule set by an admin on Classement (`settings` table, `getPointsRule`; default 10 per meeting, no bonus).
+Client dashboard tiles are clickable: each opens the detail behind its number (`filterMeetings`, ?mois= / ?pris= / ?filtre= on Rendez-vous).
 Workers Free limits each run to 50 subrequests: `MAX_PAGES_PER_RUN` in `lemlist-sync.ts` can go up on
 Workers Paid.
