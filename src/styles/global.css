@@ -246,3 +246,9 @@ input[readonly] {
 .cal-legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; font-size: 13px; color: var(--ink-2); }
 .cal-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .cal-legend i.cal-ev { display: inline-block; width: 14px; height: 14px; padding: 0; margin: 0; }
+
+/* Clickable stat tiles (client dashboard): the whole tile opens the detail behind the number. */
+a.tile.link { display: block; text-decoration: none; color: inherit; transition: border-color .15s, box-shadow .15s; }
+a.tile.link:hover { border-color: var(--accent); box-shadow: 0 2px 10px rgba(0,0,0,.06); }
+a.tile.link.dark { color: var(--brand-ink); }
+a.tile.link:hover .label::after { content: " →"; }

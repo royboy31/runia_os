@@ -26,6 +26,8 @@ export interface MeetingRow {
   setter_user_id: string | null;
   source: string;
   call_at: string | null;
+  /** When the meeting was booked: the booking call, else when it was recorded (as the "Rendez-vous pris" tile counts it). */
+  booked_at: string;
   meeting_at: string;
   timezone: string;
   status: "active" | "moved" | "cancelled";
@@ -41,7 +43,7 @@ export interface MeetingRow {
 
 const MEETING_SELECT = `
 SELECT m.id, m.client_id, c.name AS client_name, m.prospect_id, p.first_name, p.last_name, p.company, p.email, p.phone, p.job_title,
-       u.name AS setter_name, m.setter_user_id, m.source, m.call_at, m.meeting_at, m.timezone, m.status, m.qualification,
+       u.name AS setter_name, m.setter_user_id, m.source, m.call_at, coalesce(m.call_at, m.created_at) AS booked_at, m.meeting_at, m.timezone, m.status, m.qualification,
        m.qualification_reason, m.attendance, m.client_note, m.call_summary, m.recording_url, ab.name AS added_by_name
   FROM meetings m
   JOIN prospects p ON p.id = m.prospect_id
@@ -62,6 +64,41 @@ export const isBillable = (m: Pick<MeetingRow, "status" | "qualification" | "att
  * still waiting for the client's verdict.
  */
 export type MeetingStage = "upcoming" | "awaiting" | "billable" | "not_qualified" | "no_show" | "cancelled";
+/**
+ * Detail behind a client dashboard tile (clickable stats). Each filter matches how the tile counts:
+ * cancelled meetings never count; verdict filters on the meeting date, "pris" on the booking date.
+ */
+export const MEETING_FILTERS = {
+  qualifies: "Qualifiés",
+  "pas-qualifies": "Pas qualifiés",
+  honores: "Honorés",
+  "no-show": "No-show",
+  "sans-avis": "Sans avis",
+} as const;
+export type MeetingFilter = keyof typeof MEETING_FILTERS;
+export const isMeetingFilter = (s: string): s is MeetingFilter => s in MEETING_FILTERS;
+
+export function filterMeetings<M extends Pick<MeetingRow, "status" | "meeting_at" | "booked_at" | "qualification" | "attendance">>(
+  rows: M[],
+  f: { filter?: MeetingFilter | ""; meetingRange?: Range; bookedRange?: Range },
+): M[] {
+  const test: Record<MeetingFilter, (m: M) => boolean> = {
+    qualifies: (m) => m.qualification === "qualified",
+    "pas-qualifies": (m) => m.qualification === "not_qualified",
+    honores: (m) => m.attendance === "attended",
+    "no-show": (m) => m.attendance === "no_show",
+    "sans-avis": (m) => !m.qualification || !m.attendance,
+  };
+  if (!f.filter && !f.meetingRange && !f.bookedRange) return rows;
+  return rows.filter(
+    (m) =>
+      m.status !== "cancelled" &&
+      (!f.filter || test[f.filter](m)) &&
+      (!f.meetingRange || (m.meeting_at >= f.meetingRange.from && m.meeting_at < f.meetingRange.to)) &&
+      (!f.bookedRange || (m.booked_at >= f.bookedRange.from && m.booked_at < f.bookedRange.to)),
+  );
+}
+
 export const MEETING_STAGES: MeetingStage[] = ["upcoming", "awaiting", "billable", "not_qualified", "no_show", "cancelled"];
 export function meetingStage(m: Pick<MeetingRow, "status" | "meeting_at" | "qualification" | "attendance">, now: string): MeetingStage {
   if (m.status === "cancelled") return "cancelled";

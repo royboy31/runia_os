@@ -209,3 +209,25 @@ test("calendar grid: whole weeks, Monday first, covering the month", async () =>
   assert.equal(addMonths("2027-01", -1), "2026-12");
   assert.throws(() => calendarWeeks("2026-13-01"));
 });
+
+test("tile detail filters match how the dashboard tiles count", async () => {
+  const { filterMeetings, isMeetingFilter } = await import("../src/lib/meetings.ts");
+  const { monthRange } = await import("../src/lib/time.ts");
+  const row = (o: Record<string, unknown>) => ({ status: "active", qualification: null, attendance: null, meeting_at: "2026-12-10T10:00:00Z", booked_at: "2026-12-01T10:00:00Z", ...o }) as never;
+  const rows = [
+    row({ qualification: "qualified", attendance: "attended" }),
+    row({ qualification: "not_qualified", attendance: "no_show" }),
+    row({ status: "cancelled", qualification: "qualified" }),
+    row({ meeting_at: "2026-11-20T10:00:00Z", booked_at: "2026-11-02T10:00:00Z", qualification: "qualified" }),
+    row({}),
+  ];
+  const dec = monthRange("2026-12");
+  assert.equal(filterMeetings(rows, { filter: "qualifies", meetingRange: dec }).length, 1);
+  assert.equal(filterMeetings(rows, { filter: "qualifies" }).length, 2); // never the cancelled one
+  assert.equal(filterMeetings(rows, { filter: "no-show", meetingRange: dec }).length, 1);
+  assert.equal(filterMeetings(rows, { filter: "sans-avis", meetingRange: dec }).length, 1);
+  assert.equal(filterMeetings(rows, { meetingRange: dec }).length, 3);
+  assert.equal(filterMeetings(rows, { bookedRange: monthRange("2026-11") }).length, 1);
+  assert.equal(filterMeetings(rows, {}).length, 5); // no filter: everything, as before
+  assert.ok(isMeetingFilter("honores") && !isMeetingFilter("x"));
+});

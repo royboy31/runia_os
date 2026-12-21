@@ -33,30 +33,30 @@ const sections = [
     title: "Téléphone",
     icon: "phone",
     tiles: [
-      { label: "Appels", value: phone.calls, tone: "", hint: "" },
-      { label: "Décrochés", value: phone.answered, tone: "", hint: `${pct(phone.answered, phone.calls)} des appels` },
-      { label: "Rendez-vous pris", value: phone.meetings, tone: "dark", hint: `${pct(phone.meetings, phone.answered)} des décrochés` },
-      { label: "Demandes de mail", value: phone.emailRequests, tone: "", hint: "" },
+      { label: "Appels", value: phone.calls, tone: "", hint: "", href: `/client/resultats?mois=${month}` },
+      { label: "Décrochés", value: phone.answered, tone: "", hint: `${pct(phone.answered, phone.calls)} des appels`, href: `/client/resultats?mois=${month}` },
+      { label: "Rendez-vous pris", value: phone.meetings, tone: "dark", hint: `${pct(phone.meetings, phone.answered)} des décrochés`, href: `/client/rendez-vous?vue=tous&pris=${month}` },
+      { label: "Demandes de mail", value: phone.emailRequests, tone: "", hint: "", href: "/client/demandes-de-mail" },
     ],
   },
   {
     title: "E-mail",
     icon: "mail",
     tiles: [
-      { label: "Envoyés", value: email.sent, tone: "", hint: "" },
-      { label: "Ouverts", value: email.opened, tone: "", hint: "personnes" },
-      { label: "Réponses", value: email.replied, tone: "", hint: "personnes" },
-      { label: "Intéressés", value: email.interested, tone: "", hint: "personnes" },
+      { label: "Envoyés", value: email.sent, tone: "", hint: "", href: `/client/resultats?mois=${month}` },
+      { label: "Ouverts", value: email.opened, tone: "", hint: "personnes", href: `/client/resultats?mois=${month}` },
+      { label: "Réponses", value: email.replied, tone: "", hint: "personnes", href: `/client/resultats?mois=${month}` },
+      { label: "Intéressés", value: email.interested, tone: "", hint: "personnes", href: `/client/resultats?mois=${month}` },
     ],
   },
   {
     title: "Rendez-vous passés",
     icon: "calendar",
     tiles: [
-      { label: "Rendez-vous passés", value: verdicts.held, tone: "", hint: verdicts.awaiting ? `${fmtInt(verdicts.awaiting)} sans avis` : "" },
-      { label: "Qualifiés", value: verdicts.qualified, tone: "", hint: `${fmtInt(verdicts.notQualified)} pas qualifiés` },
-      { label: "Honorés", value: verdicts.attended, tone: "", hint: "" },
-      { label: "No-show", value: verdicts.noShow, tone: "", hint: "" },
+      { label: "Rendez-vous passés", value: verdicts.held, tone: "", hint: verdicts.awaiting ? `${fmtInt(verdicts.awaiting)} sans avis` : "", href: `/client/rendez-vous?vue=passes&mois=${month}` },
+      { label: "Qualifiés", value: verdicts.qualified, tone: "", hint: `${fmtInt(verdicts.notQualified)} pas qualifiés`, href: `/client/rendez-vous?vue=passes&mois=${month}&filtre=qualifies` },
+      { label: "Honorés", value: verdicts.attended, tone: "", hint: "", href: `/client/rendez-vous?vue=passes&mois=${month}&filtre=honores` },
+      { label: "No-show", value: verdicts.noShow, tone: "", hint: "", href: `/client/rendez-vous?vue=passes&mois=${month}&filtre=no-show` },
     ],
   },
 ];
@@ -124,11 +124,11 @@ const sections = [
         </h3>
         <div class="tiles four">
           {s.tiles.map((t) => (
-            <div class={`tile ${t.tone}`}>
+            <a class={`tile link ${t.tone}`} href={t.href} title="Voir le détail">
               <div class="label">{t.label}</div>
               <div class="value">{fmtInt(t.value)}</div>
               {t.hint && <div class="hint">{t.hint}</div>}
-            </div>
+            </a>
           ))}
         </div>
       </>
