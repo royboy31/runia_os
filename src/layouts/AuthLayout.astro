@@ -23,5 +23,13 @@ const { title } = Astro.props;
       </div>
       <p class="muted" style="text-align:center;font-size:12.5px;margin-top:14px"><a href="/confidentialite" style="color:inherit">Confidentialité</a></p>
     </div>
+    {/* "Afficher le mot de passe": lets people see what they (or their browser) put in the password fields. */}
+    <script is:inline>
+      document.addEventListener("change", (e) => {
+        const box = e.target;
+        if (!box.matches || !box.matches("[data-show-passwords]")) return;
+        for (const input of box.form.querySelectorAll("[data-password]")) input.type = box.checked ? "text" : "password";
+      });
+    </script>
   </body>
 </html>

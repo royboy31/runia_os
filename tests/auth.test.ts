@@ -146,6 +146,18 @@ test("login limit: 5 wrong passwords lock the email for 15 minutes, even with th
   assert.ok(keys.every((k) => /^[0-9a-f]{64}$/.test(k.key)));
 });
 
+test("login limit: a new password through a link lifts the block on that email", async () => {
+  const db = createTestDb();
+  const inv = await inviteUser(db, { email: "blocked@runia.test", name: "B", role: "admin" });
+  const user = await setPasswordWithToken(db, inv.token, "invite", PW);
+  const t0 = Date.now();
+  for (let i = 0; i < MAX_FAILURES_PER_EMAIL; i++) await login(db, "blocked@runia.test", "wrong password!", { now: t0 + i });
+  await assert.rejects(() => login(db, "blocked@runia.test", PW, { now: t0 + 100 }), TooManyAttempts);
+  const reset = await createAuthToken(db, user!.id, "reset", t0 + 200);
+  assert.ok(await setPasswordWithToken(db, reset, "reset", "brand new password", t0 + 300));
+  assert.ok(await login(db, "blocked@runia.test", "brand new password", { now: t0 + 400 }));
+});
+
 test("login limit: one IP guessing many accounts is stopped, other IPs are not", async () => {
   const db = createTestDb();
   const inv = await inviteUser(db, { email: "victim@runia.test", name: "Victim", role: "admin" });

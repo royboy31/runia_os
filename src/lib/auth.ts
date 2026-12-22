@@ -178,6 +178,8 @@ export async function setPasswordWithToken(
     .prepare("SELECT id, email, name, role, client_id, password_hash FROM users WHERE id = ? AND active = 1")
     .bind(used.user_id)
     .first<UserRow>();
+  // A new password ends the "too many attempts" block on this email: the old failures were for the old password.
+  if (row) await db.prepare("DELETE FROM login_failures WHERE key = ?").bind((await failureKeys(row.email, "")).email).run();
   return row ? toSessionUser(row) : null;
 }
 

@@ -39,9 +39,10 @@ if (!target) Astro.response.status = 410;
           <label for="username">E-mail de connexion</label>
           <input id="username" name="username" type="email" value={target.email} autocomplete="username" readonly />
           <label for="password">Nouveau mot de passe (au moins {MIN_PASSWORD_LENGTH} caractères)</label>
-          <input id="password" name="password" type="password" required minlength={MIN_PASSWORD_LENGTH} autocomplete="new-password" />
+          <input id="password" name="password" type="password" required minlength={MIN_PASSWORD_LENGTH} autocomplete="new-password" data-password />
           <label for="confirm">Confirme le mot de passe</label>
-          <input id="confirm" name="confirm" type="password" required minlength={MIN_PASSWORD_LENGTH} autocomplete="new-password" />
+          <input id="confirm" name="confirm" type="password" required minlength={MIN_PASSWORD_LENGTH} autocomplete="new-password" data-password />
+          <label class="choice show-pw"><input type="checkbox" data-show-passwords /> Afficher le mot de passe</label>
           <button class="btn" type="submit">Enregistrer</button>
         </form>
       </>
