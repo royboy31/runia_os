@@ -116,7 +116,7 @@ const withParam = (k: string, v: string) => {
 {
   leads.length ? (
     <div class="table-wrap">
-      <table>
+      <table class="cards">
         <thead>
           <tr>
             <th>Signalé le</th>
@@ -130,17 +130,17 @@ const withParam = (k: string, v: string) => {
         <tbody>
           {leads.map((l) => (
             <tr>
-              <td style="white-space:nowrap">{frDate(l.interested_at)}</td>
-              <td>
+              <td style="white-space:nowrap" data-label="Signalé le">{frDate(l.interested_at)}</td>
+              <td data-label="Client">
                 <strong>{l.client_name}</strong>
               </td>
-              <td>
+              <td data-label="Contact" class="stack">
                 {prospectName(l)}
                 <div class="muted" style="font-size:12.5px">{[l.job_title, l.company].filter(Boolean).join(" · ") || "—"}</div>
                 {l.email && <div class="muted" style="font-size:12.5px">{l.email}</div>}
               </td>
-              <td style="white-space:nowrap">{l.phone ? <a href={`tel:${l.phone.replace(/\s/g, "")}`}>{l.phone}</a> : "—"}</td>
-              <td>
+              <td style="white-space:nowrap" data-label="Téléphone">{l.phone ? <a href={`tel:${l.phone.replace(/\s/g, "")}`}>{l.phone}</a> : "—"}</td>
+              <td class="full">
                 {l.origin === "flunter" ? `Appel : ${l.outcome ?? "succès"}` : "E-mail : intéressé"}
                 {l.campaign && <div class="muted" style="font-size:12.5px">{l.campaign}</div>}
                 <div style="font-size:12.5px;margin-top:3px">
@@ -166,7 +166,7 @@ const withParam = (k: string, v: string) => {
                   </ul>
                 )}
               </td>
-              <td>
+              <td class="full">
                 <details>
                   <summary class="btn small">Rendez-vous pris</summary>
                   <form method="post" style="margin-top:10px">

@@ -178,7 +178,7 @@ const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`
 
   <h2>Mois par mois</h2>
   <div class="table-wrap">
-    <table>
+    <table class="cards">
       <thead>
         <tr>
           <th>Mois</th>
@@ -196,19 +196,19 @@ const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`
         {
           monthly.map((r) => (
             <tr>
-              <td style="white-space:nowrap">
+              <td style="white-space:nowrap" data-label="Mois">
                 <a href={`?mois=${r.month}${campaign ? `&campagne=${campaign.id}` : ""}`}>{frMonth(r.month)}</a>
               </td>
-              <td>{fmtInt(r.calls)}</td>
-              <td>{fmtInt(r.answered)}</td>
-              <td>
+              <td data-label="Appels">{fmtInt(r.calls)}</td>
+              <td data-label="Décrochés">{fmtInt(r.answered)}</td>
+              <td data-label="RDV pris">
                 <strong>{fmtInt(r.meetings)}</strong>
               </td>
-              <td>{fmtInt(r.emailRequests)}</td>
-              <td>{fmtInt(r.sent)}</td>
-              <td>{fmtInt(r.opened)}</td>
-              <td>{fmtInt(r.replied)}</td>
-              <td>{fmtInt(r.interested)}</td>
+              <td data-label="Demandes de mail">{fmtInt(r.emailRequests)}</td>
+              <td data-label="E-mails envoyés">{fmtInt(r.sent)}</td>
+              <td data-label="Ouverts">{fmtInt(r.opened)}</td>
+              <td data-label="Réponses">{fmtInt(r.replied)}</td>
+              <td data-label="Intéressés">{fmtInt(r.interested)}</td>
             </tr>
           ))
         }

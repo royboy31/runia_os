@@ -113,7 +113,7 @@ const yesNo = (n: number) => (n > 0 ? `✓ ${n > 1 ? `×${n}` : ""}` : "—");
 {
   rows.length ? (
     <div class="table-wrap">
-      <table>
+      <table class="cards">
         <thead>
           <tr>
             {COLS.map((c) => (
@@ -131,27 +131,27 @@ const yesNo = (n: number) => (n > 0 ? `✓ ${n > 1 ? `×${n}` : ""}` : "—");
             const s = prospectStatus(p);
             return (
               <tr>
-                <td>
+                <td data-label="Contact" class="stack">
                   <a href={`${detailPath}${p.id}`}>
                     <strong>{prospectName(p)}</strong>
                   </a>
                   {p.job_title && <div class="muted" style="font-size:12.5px">{p.job_title}</div>}
                 </td>
                 {showClient && (
-                  <td class="nowrap">
+                  <td class="nowrap" data-label="Client">
                     <a href={link({ client: p.client_id, page: 1 })} title={`Voir seulement ${p.client_name}`}>
                       {p.client_name}
                     </a>
                   </td>
                 )}
-                <td>
+                <td data-label="Entreprise" class="stack">
                   {p.company ?? "—"}
                   {p.campaign && <div class="muted" style="font-size:12.5px">{p.campaign}</div>}
                 </td>
-                <td>{p.sent || "—"}</td>
-                <td>{yesNo(p.opened)}</td>
-                <td>{p.replied > 0 ? "✓" : "—"}</td>
-                <td style="white-space:nowrap">
+                <td data-label="E-mails">{p.sent || "—"}</td>
+                <td data-label="Ouvert">{yesNo(p.opened)}</td>
+                <td data-label="Réponse">{p.replied > 0 ? "✓" : "—"}</td>
+                <td style="white-space:nowrap" data-label="Appels" class="stack">
                   {p.calls ? (
                     <>
                       {p.calls} <span class="muted">({p.answered} décroché{p.answered > 1 ? "s" : ""})</span>
@@ -162,8 +162,8 @@ const yesNo = (n: number) => (n > 0 ? `✓ ${n > 1 ? `×${n}` : ""}` : "—");
                     "0"
                   )}
                 </td>
-                <td style="white-space:nowrap">{frDate(p.last_contact_at)}</td>
-                <td>
+                <td style="white-space:nowrap" data-label="Dernier contact">{frDate(p.last_contact_at)}</td>
+                <td data-label="Statut">
                   <span class={`badge ${s.badge}`}>{s.text}</span>
                 </td>
               </tr>

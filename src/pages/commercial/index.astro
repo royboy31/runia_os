@@ -184,7 +184,7 @@ const keep = (s: MeetingStage | null) => `?${periodQuery}${s ? `&suivi=${s}` : "
   {
     shown.length ? (
       <div class="table-wrap">
-        <table>
+        <table class="cards">
           <thead>
             <tr>
               <th>Rendez-vous</th>
@@ -203,16 +203,16 @@ const keep = (s: MeetingStage | null) => `?${periodQuery}${s ? `&suivi=${s}` : "
               const a = attendanceLabel(m, now);
               return (
                 <tr>
-                  <td style="white-space:nowrap">{frDateTime(m.meeting_at, m.timezone)}</td>
-                  <td>{m.client_name}</td>
-                  <td>
+                  <td style="white-space:nowrap" data-label="Rendez-vous">{frDateTime(m.meeting_at, m.timezone)}</td>
+                  <td data-label="Client">{m.client_name}</td>
+                  <td data-label="Contact" class="stack">
                     {prospectName(m)}
                     {m.company && <span class="muted"> · {m.company}</span>}
                   </td>
-                  <td>
+                  <td data-label="Statut">
                     <span class={`badge ${STATUS_BADGE[m.status]}`}>{STATUS_LABEL[m.status]}</span>
                   </td>
-                  <td>
+                  <td data-label="Qualification" class="stack">
                     {m.status === "cancelled" ? "—" : <span class={`badge ${q.badge}`}>{q.text}</span>}
                     {m.qualification_reason && (
                       <div class="muted" style="font-size:12.5px;margin-top:3px">
@@ -221,13 +221,13 @@ const keep = (s: MeetingStage | null) => `?${periodQuery}${s ? `&suivi=${s}` : "
                       </div>
                     )}
                   </td>
-                  <td>
+                  <td data-label="Présence">
                     <span class={`badge ${a.badge}`}>{a.text}</span>
                   </td>
-                  <td>
+                  <td data-label="Suivi">
                     <span class={`badge ${STAGE_LABEL[meetingStage(m, now)].badge}`}>{STAGE_LABEL[meetingStage(m, now)].text}</span>
                   </td>
-                  <td style="min-width:150px">
+                  <td style="min-width:150px" class="full">
                     {!m.qualification && !m.attendance ? (
                       <details>
                         <summary class="btn small secondary">Corriger</summary>

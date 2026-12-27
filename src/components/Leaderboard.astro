@@ -17,7 +17,7 @@ const medal = ["🥇", "🥈", "🥉"];
 {
   rows.length ? (
     <div class="table-wrap">
-      <table>
+      <table class="cards">
         <thead>
           <tr>
             <th />
@@ -34,20 +34,20 @@ const medal = ["🥇", "🥈", "🥉"];
         <tbody>
           {rows.map((r, i) => (
             <tr style={r.user_id === meId ? "background:var(--accent-soft)" : ""}>
-              <td class="rank">{medal[i] ?? i + 1}</td>
-              <td>
+              <td class="rank" data-label="Rang">{medal[i] ?? i + 1}</td>
+              <td data-label="Commercial" class="stack">
                 <strong>{r.name}</strong>
                 {r.user_id === meId && <span class="badge info" style="margin-left:6px">Toi</span>}
               </td>
-              <td>
+              <td data-label="Points">
                 <strong>{fmtInt(r.points)}</strong>
               </td>
-              <td>{fmtInt(r.meetings)}</td>
-              <td>{fmtInt(r.qualified_attended)}</td>
-              <td>{fmtInt(r.calls)}</td>
-              <td>{fmtInt(r.answered)}</td>
-              <td style="white-space:nowrap">{frDuration(r.talk_s)}</td>
-              <td style="min-width:140px">
+              <td data-label="RDV pris">{fmtInt(r.meetings)}</td>
+              <td data-label="Qualifiés et honorés">{fmtInt(r.qualified_attended)}</td>
+              <td data-label="Appels">{fmtInt(r.calls)}</td>
+              <td data-label="Décrochés">{fmtInt(r.answered)}</td>
+              <td style="white-space:nowrap" data-label="Temps d'appel">{frDuration(r.talk_s)}</td>
+              <td style="min-width:140px" data-label="Objectif du mois" class="stack">
                 {editGoals ? (
                   <form method="post" class="inline" style="display:flex;gap:6px;align-items:center">
                     <input type="hidden" name="user" value={r.user_id} />

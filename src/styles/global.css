@@ -293,6 +293,10 @@ th a.sort.on { color: var(--brand); }
   table.cards .pick { min-width: 140px; }
   table.cards .pick.reason { flex-basis: 100%; }
   table.cards td.full { display: block; text-align: left; }
+  /* A cell with several lines (name + job title): the lines stack on the right of the label. */
+  table.cards td.stack { display: block; overflow: hidden; }
+  table.cards td.stack::before { float: left; margin-right: 14px; }
+  table.cards td.stack .progress { clear: both; }
   table.cards td.full .btn { width: 100%; text-align: center; padding: 10px; }
   .toolbar .btn { width: 100%; text-align: center; }
   input, select, textarea { font-size: 16px; } /* no zoom on focus on iPhone */

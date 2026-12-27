@@ -2,12 +2,15 @@
 // Is everything running? Lemlist sync per client, emails, Flunter, what is waiting for someone.
 import { env } from "cloudflare:workers";
 import AppLayout from "../../layouts/AppLayout.astro";
-import { healthReport, syncLevel } from "../../lib/health.ts";
+import { healthReport, recentChecks, syncLevel } from "../../lib/health.ts";
 import { mailConfig } from "../../lib/mail.ts";
 import { frDateTime } from "../../lib/time.ts";
+import { frDate } from "../../lib/http.ts";
 import { fmtInt } from "../../lib/labels.ts";
 
 const r = await healthReport(env.DB);
+const checks = await recentChecks(env.DB, 14);
+const CHECK_LABEL = { ok: "Tout va bien", warn: "À regarder", danger: "Problème" } as const;
 const now = Date.now();
 const mailOn = !!mailConfig(env);
 const weeklyOn = mailOn && String(env.WEEKLY_EMAIL) === "on";
@@ -40,6 +43,46 @@ const cronLate = !r.counts.last_cron || now - Date.parse(r.counts.last_cron) > 3
       <div class="hint">{r.weekly.last ? `Dernier : ${frDateTime(r.weekly.last)}` : "Aucun pour l'instant"}</div>
     </div>
   </div>
+
+  <h2>Contrôle quotidien</h2>
+  <p class="sub">Chaque matin, Runia OS vérifie tout seul les synchronisations et ce qui attend quelqu'un. {mailOn ? "En cas de panne, les admins reçoivent un e-mail." : "Les e-mails sont désactivés : le résultat s'affiche seulement ici."}</p>
+  {
+    checks.length ? (
+      <div class="table-wrap">
+        <table class="cards">
+          <thead>
+            <tr>
+              <th>Jour</th>
+              <th>Résultat</th>
+              <th>Ce qui a été trouvé</th>
+            </tr>
+          </thead>
+          <tbody>
+            {checks.map((c) => (
+              <tr>
+                <td style="white-space:nowrap" data-label="Jour">{frDate(c.day)}</td>
+                <td data-label="Résultat">
+                  <span class={`badge ${c.level}`}>{CHECK_LABEL[c.level]}</span>
+                  {c.mailed_at && <span class="muted" style="font-size:12.5px"> · e-mail envoyé</span>}
+                </td>
+                <td class="full">
+                  {c.problems.length ? (
+                    <ul style="margin:0;padding-left:18px">
+                      {c.problems.map((p) => <li>{p.level === "danger" && <strong>À corriger : </strong>}{p.text}</li>)}
+                    </ul>
+                  ) : (
+                    <span class="muted">Rien à signaler.</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : (
+      <div class="card muted">Le premier contrôle aura lieu demain matin.</div>
+    )
+  }
 
   <h2>Synchronisation Lemlist</h2>
   <div class="table-wrap">
