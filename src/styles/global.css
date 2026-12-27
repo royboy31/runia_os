@@ -252,3 +252,48 @@ a.tile.link { display: block; text-decoration: none; color: inherit; transition:
 a.tile.link:hover { border-color: var(--accent); box-shadow: 0 2px 10px rgba(0,0,0,.06); }
 a.tile.link.dark { color: var(--brand-ink); }
 a.tile.link:hover .label::after { content: " →"; }
+
+/* Guillaume's feedback, 24/12/2026 */
+/* The menu stays in view while the page scrolls, so « Se déconnecter » is always visible. */
+@media (min-width: 801px) {
+  .side { position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+}
+/* History shown inside a table cell (À traiter). */
+.history.compact { margin-top: 8px; min-width: 260px; }
+.history.compact li { grid-template-columns: 1fr; gap: 0; padding: 5px 0; font-size: 12.5px; }
+.history.compact .dot { display: none; }
+/* Meeting details: the reason shows only when « Pas qualifié » is chosen. */
+@supports selector(:has(a)) { form:not(:has(input[name="qualification"][value="not_qualified"]:checked)) .if-not-qualified { display: none; } }
+/* Calls per day: the number of calls above each bar. */
+.bars { padding-top: 22px; }
+.bars .b em { font-style: normal; font-size: 10px; line-height: 14px; text-align: center; color: var(--ink-2); white-space: nowrap; }
+.bars .b.weekend em { opacity: .6; }
+/* Next meeting, at the top of the client dashboard. */
+.next-meeting { border-left: 4px solid var(--accent); }
+.next-meeting .when { font-family: var(--font-title); font-size: 20px; font-weight: 700; }
+.note-line { margin: 10px 0 0; padding: 10px 12px; background: var(--raised); border-radius: 8px; font-size: 14px; line-height: 1.5; }
+/* Sortable column titles. */
+th a.sort { color: inherit; text-decoration: none; white-space: nowrap; }
+th a.sort:hover { color: var(--brand); text-decoration: underline; }
+th a.sort.on { color: var(--brand); }
+
+/* Phones: a table marked .cards shows each row as a card (label on the left, value on the right), so nothing
+   scrolls sideways. Cells need a data-label. */
+@media (max-width: 800px) {
+  table.cards { border: 0; background: none; overflow: visible; }
+  table.cards thead { display: none; }
+  table.cards tr { display: block; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 14px; margin-bottom: 12px; }
+  table.cards td { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--line); text-align: right; }
+  table.cards td:last-child { border-bottom: 0; }
+  table.cards td::before { content: attr(data-label); flex: none; color: var(--muted); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; text-align: left; padding-top: 2px; }
+  table.cards td:not([data-label])::before, table.cards td[data-label=""]::before { content: none; }
+  table.cards td > * { min-width: 0; }
+  table.cards .small-line { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  table.cards td.verdict { flex-wrap: wrap; }
+  table.cards .pick { min-width: 140px; }
+  table.cards .pick.reason { flex-basis: 100%; }
+  table.cards td.full { display: block; text-align: left; }
+  table.cards td.full .btn { width: 100%; text-align: center; padding: 10px; }
+  .toolbar .btn { width: 100%; text-align: center; }
+  input, select, textarea { font-size: 16px; } /* no zoom on focus on iPhone */
+}

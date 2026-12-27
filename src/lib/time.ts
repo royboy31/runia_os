@@ -71,6 +71,24 @@ export function daysRange(fromDate: string, toDate: string): Range {
   return { from: zonedToUtc(fromDate, "00:00"), to: zonedToUtc(addDays(toDate, 1), "00:00") };
 }
 
+/**
+ * A period typed by the user: two dates (YYYY-MM-DD), both days included, in Brussels time. null when a date is
+ * missing or invalid. Dates in the wrong order are swapped; the period is cut to 366 days.
+ */
+export function customRange(fromDate: string | null | undefined, toDate: string | null | undefined): (Range & { fromDate: string; toDate: string }) | null {
+  const ok = (d: string | null | undefined): d is string => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(new Date(`${d}T12:00:00Z`).getTime()) && new Date(`${d}T12:00:00Z`).toISOString().slice(0, 10) === d;
+  if (!ok(fromDate) || !ok(toDate)) return null;
+  const [a, b] = [fromDate, toDate].sort();
+  const end = b > addDays(a, 365) ? addDays(a, 365) : b;
+  return { ...daysRange(a, end), fromDate: a, toDate: end };
+}
+
+/** "2026-12-01", "2026-12-15" -> "du 01/12/2026 au 15/12/2026" */
+export const frPeriod = (fromDate: string, toDate: string) => {
+  const fr = (d: string) => d.split("-").reverse().join("/");
+  return fromDate === toDate ? `le ${fr(fromDate)}` : `du ${fr(fromDate)} au ${fr(toDate)}`;
+};
+
 export function addDays(date: string, n: number): string {
   const d = new Date(`${date}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);

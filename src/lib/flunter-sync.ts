@@ -90,6 +90,8 @@ export function normalizeTask(t: Json) {
     contactId: s(obj(t.contact).uuid, 100),
     due: at && !Number.isNaN(at.getTime()) ? localDate(at) : null,
     reason: s(t.title, 200) ?? s(t.description, 200),
+    // The Flunter user the task is assigned to, for the setter's « Mes rappels ».
+    user: s(obj(t.user).uuid, 100),
   };
 }
 
@@ -163,12 +165,12 @@ ON CONFLICT (id) DO UPDATE SET name = excluded.name, is_default = excluded.is_de
 const UPSERT_CALLBACKS = `
 WITH j AS (
   SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.email') AS email, json_extract(value, '$.contactId') AS contact_id,
-         json_extract(value, '$.due') AS due, json_extract(value, '$.reason') AS reason
+         json_extract(value, '$.due') AS due, json_extract(value, '$.reason') AS reason, json_extract(value, '$.user') AS user
     FROM json_each(?1)
 ), ${MATCH},
 ws AS (SELECT w.client_id FROM flunter_workspaces w WHERE w.id = ?2 AND w.client_id IS NOT NULL),
 x AS (
-  SELECT j.id, j.due, j.reason,
+  SELECT j.id, j.due, j.reason, j.user,
          CASE WHEN EXISTS (SELECT 1 FROM ws) THEN (SELECT ws.client_id FROM ws JOIN clients c ON c.id = ws.client_id AND c.status = 'active')
               ELSE m.client_id END AS client_id,
          CASE WHEN EXISTS (SELECT 1 FROM ws) THEN coalesce(
@@ -178,11 +180,11 @@ x AS (
          CASE WHEN EXISTS (SELECT 1 FROM ws) THEN ?2 END AS workspace_id
     FROM j LEFT JOIN m ON m.email = j.email
 )
-INSERT INTO follow_ups (id, client_id, prospect_id, kind, source, external_id, due_date, reason, flunter_workspace_id)
-SELECT lower(hex(randomblob(16))), x.client_id, x.prospect_id, 'callback', 'flunter', x.id, x.due, x.reason, x.workspace_id
+INSERT INTO follow_ups (id, client_id, prospect_id, kind, source, external_id, due_date, reason, flunter_workspace_id, flunter_user_id)
+SELECT lower(hex(randomblob(16))), x.client_id, x.prospect_id, 'callback', 'flunter', x.id, x.due, x.reason, x.workspace_id, x.user
   FROM x
  WHERE x.client_id IS NOT NULL AND x.prospect_id IS NOT NULL
-ON CONFLICT (source, external_id) DO UPDATE SET due_date = excluded.due_date, reason = excluded.reason`;
+ON CONFLICT (source, external_id) DO UPDATE SET due_date = excluded.due_date, reason = excluded.reason, flunter_user_id = excluded.flunter_user_id`;
 
 // Calls still waiting in "À attribuer" whose email now matches exactly one client (linked workspaces and campaigns decide alone).
 // INDEXED BY + CROSS JOIN: look up by email first. Left to itself SQLite reads every prospect of every active client

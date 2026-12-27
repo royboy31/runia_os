@@ -3,9 +3,10 @@ import { env } from "cloudflare:workers";
 import AppLayout from "../../layouts/AppLayout.astro";
 import Leaderboard from "../../components/Leaderboard.astro";
 import { getPointsRule, setterStats } from "../../lib/team.ts";
-import { currentMonth, frMonth, monthRange } from "../../lib/time.ts";
+import { frMonth, lastMonths, monthRange } from "../../lib/time.ts";
 
-const month = currentMonth();
+const months = lastMonths(12);
+const month = months.includes(Astro.url.searchParams.get("mois") ?? "") ? Astro.url.searchParams.get("mois")! : months[0];
 const rule = await getPointsRule(env.DB);
 const rows = await setterStats(env.DB, monthRange(month), rule);
 ---
@@ -13,5 +14,16 @@ const rows = await setterStats(env.DB, monthRange(month), rule);
 <AppLayout title="Classement">
   <h1>Classement</h1>
   <p class="sub">Le classement de l'équipe pour {frMonth(month)}. Une compétition amicale : bravo à tout le monde !</p>
+  <div class="toolbar">
+    <form method="get">
+      <div>
+        <label for="mois">Mois</label>
+        <select id="mois" name="mois">
+          {months.map((m) => <option value={m} selected={m === month}>{frMonth(m)}</option>)}
+        </select>
+      </div>
+      <button class="btn secondary" type="submit">Afficher</button>
+    </form>
+  </div>
   <Leaderboard rows={rows} meId={Astro.locals.user!.id} rule={rule} />
 </AppLayout>

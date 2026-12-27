@@ -77,7 +77,13 @@ const isPast = m.meeting_at < new Date().toISOString();
 
       <div class="card">
         <strong>Résumé de l'appel</strong>
-        <p style="margin:10px 0 0;line-height:1.55">{m.call_summary ?? <span class="muted">Pas de résumé pour cet appel.</span>}</p>
+        <p style="margin:10px 0 0;line-height:1.55">{m.call_summary ?? (m.setter_note ? null : <span class="muted">Pas de résumé pour cet appel.</span>)}</p>
+        {m.setter_note && (
+          <p class="note-line">
+            <strong>Note du commercial : </strong>
+            {m.setter_note}
+          </p>
+        )}
         {m.recording_url && (
           <p style="margin:12px 0 0">
             <a href={m.recording_url} target="_blank" rel="noopener noreferrer">
@@ -108,8 +114,10 @@ const isPast = m.meeting_at < new Date().toISOString();
                   <input type="radio" name="qualification" value="" checked={!m.qualification} /> Je ne sais pas encore
                 </label>
               </div>
-              <label for="reason">Pourquoi pas qualifié ? (obligatoire si « pas qualifié »)</label>
-              <input id="reason" name="reason" maxlength="500" value={m.qualification_reason ?? ""} placeholder="Ex. : pas de budget, pas le décideur…" />
+              <div class="if-not-qualified">
+                <label for="reason">Pourquoi pas qualifié ? (obligatoire)</label>
+                <input id="reason" name="reason" maxlength="500" value={m.qualification_reason ?? ""} placeholder="Ex. : pas de budget, pas le décideur…" />
+              </div>
 
               <label>Le prospect s'est-il présenté ?</label>
               {isPast ? (

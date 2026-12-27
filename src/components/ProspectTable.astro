@@ -1,8 +1,8 @@
 ---
 // Prospects list with filter tabs (with counts), search, campaign filter and pagination.
 // Pages load the data (client pages through clientScope) and pass it in.
-import type { ProspectFilter, ProspectRow } from "../lib/prospects.ts";
-import { PROSPECT_FILTERS, PROSPECTS_PER_PAGE, prospectStatus } from "../lib/prospects.ts";
+import type { ProspectFilter, ProspectRow, ProspectSort } from "../lib/prospects.ts";
+import { defaultDir, parseSort, PROSPECT_FILTERS, PROSPECTS_PER_PAGE, prospectStatus } from "../lib/prospects.ts";
 import { prospectName } from "../lib/meetings.ts";
 import { frDate } from "../lib/http.ts";
 import { fmtInt } from "../lib/labels.ts";
@@ -24,19 +24,35 @@ interface Props {
 const { rows, total, counts, filter, search, campaignId, page, campaigns, detailPath, clients, clientId = "" } = Astro.props;
 const showClient = !!clients && !clientId;
 const pages = Math.max(1, Math.ceil(total / PROSPECTS_PER_PAGE));
+// Sorting: click a column title (?tri=, ?ordre=); a second click reverses it. Kept across tabs, search and pages.
+const { sort, dir } = parseSort(Astro.url.searchParams);
 const link = (change: Record<string, string | number>) => {
-  const p = new URLSearchParams({ client: clients ? clientId : "", statut: filter, q: search, campagne: campaignId, page: String(page) });
+  const p = new URLSearchParams({ client: clients ? clientId : "", statut: filter, q: search, campagne: campaignId, tri: sort ?? "", ordre: sort ? dir! : "", page: String(page) });
   for (const [k, v] of Object.entries(change)) p.set(k, String(v));
   for (const [k, v] of [...p.entries()]) if (!v || (k === "page" && v === "1") || (k === "statut" && v === "tous")) p.delete(k);
   const s = p.toString();
   return s ? `?${s}` : "?";
 };
+const sortLink = (key: ProspectSort) => link({ tri: key, ordre: sort === key ? (dir === "asc" ? "desc" : "asc") : defaultDir(key), page: 1 });
+const arrow = (key: ProspectSort) => (sort === key ? (dir === "asc" ? " ▲" : " ▼") : "");
+const COLS: { key: ProspectSort; label: string; title?: string }[] = [
+  { key: "contact", label: "Contact" },
+  ...(showClient ? [{ key: "client" as const, label: "Client" }] : []),
+  { key: "entreprise", label: "Entreprise" },
+  { key: "emails", label: "E-mails", title: "E-mails envoyés" },
+  { key: "ouvert", label: "Ouvert" },
+  { key: "reponse", label: "Réponse" },
+  { key: "appels", label: "Appels" },
+  { key: "dernier-contact", label: "Dernier contact" },
+];
 const yesNo = (n: number) => (n > 0 ? `✓ ${n > 1 ? `×${n}` : ""}` : "—");
 ---
 
 <div class="toolbar card" style="padding:14px 16px">
   <form method="get">
     <input type="hidden" name="statut" value={filter} />
+    {sort && <input type="hidden" name="tri" value={sort} />}
+    {sort && <input type="hidden" name="ordre" value={dir} />}
     <div>
       <label for="q">Rechercher</label>
       <input id="q" name="q" value={search} placeholder="Nom, entreprise, e-mail…" maxlength="100" />
@@ -100,14 +116,13 @@ const yesNo = (n: number) => (n > 0 ? `✓ ${n > 1 ? `×${n}` : ""}` : "—");
       <table>
         <thead>
           <tr>
-            <th>Contact</th>
-            {showClient && <th>Client</th>}
-            <th>Entreprise</th>
-            <th class="nowrap" title="E-mails envoyés">E-mails</th>
-            <th>Ouvert</th>
-            <th>Réponse</th>
-            <th>Appels</th>
-            <th class="nowrap">Dernier contact</th>
+            {COLS.map((c) => (
+              <th class="nowrap" title={c.title} aria-sort={sort === c.key ? (dir === "asc" ? "ascending" : "descending") : undefined}>
+                <a class={`sort${sort === c.key ? " on" : ""}`} href={sortLink(c.key)} title={`Trier par ${c.label.toLowerCase()}`}>
+                  {c.label}{arrow(c.key)}
+                </a>
+              </th>
+            ))}
             <th>Statut</th>
           </tr>
         </thead>

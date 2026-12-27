@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import AppLayout from "../../../layouts/AppLayout.astro";
 import ProspectTable from "../../../components/ProspectTable.astro";
 import { clientScope } from "../../../lib/client-scope.ts";
-import { isProspectFilter } from "../../../lib/prospects.ts";
+import { isProspectFilter, parseSort } from "../../../lib/prospects.ts";
 
 const scope = clientScope(env.DB, Astro.locals.user);
 if (!(await scope.client())) return new Response("Cet espace client n'est plus actif. Contacte Runia.", { status: 403 });
@@ -16,13 +16,13 @@ const campaigns = await scope.campaigns();
 const campaignId = campaigns.some((c) => c.id === sp.get("campagne")) ? sp.get("campagne")! : "";
 const page = Math.max(1, Math.min(1000, Number(sp.get("page")) || 1));
 const [{ rows, total }, counts] = await Promise.all([
-  scope.prospects({ filter, search, campaignId, page }),
+  scope.prospects({ filter, search, campaignId, page, ...parseSort(sp) }),
   scope.prospectCounts({ search, campaignId }),
 ]);
 ---
 
 <AppLayout title="Prospects">
   <h1>Prospects</h1>
-  <p class="sub">Toutes les personnes contactées pour toi, par e-mail et par téléphone : combien de fois, quand, et où elles en sont. Clique sur un nom pour voir son historique.</p>
+  <p class="sub">Toutes les personnes contactées pour toi, par e-mail et par téléphone : combien de fois, quand, et où elles en sont. Clique sur un nom pour voir son historique, sur le titre d'une colonne pour trier.</p>
   <ProspectTable rows={rows} total={total} counts={counts} filter={filter} search={search} campaignId={campaignId} page={page} campaigns={campaigns} detailPath="/client/prospects/" />
 </AppLayout>

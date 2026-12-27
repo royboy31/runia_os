@@ -116,6 +116,36 @@ export interface ProspectQuery {
   search?: string;
   campaignId?: string;
   page?: number; // 1-based
+  sort?: ProspectSort; // column title clicked; default: last contact, newest first
+  dir?: "asc" | "desc";
+}
+
+// Sortable columns: fixed SQL per key (never text from the URL). {d} = ASC or DESC.
+const SORT_SQL = {
+  contact: "coalesce(nullif(last_name, ''), first_name, email) COLLATE NOCASE {d}, first_name COLLATE NOCASE {d}",
+  entreprise: "company IS NULL, company COLLATE NOCASE {d}",
+  emails: "sent {d}",
+  ouvert: "opened {d}",
+  reponse: "replied {d}",
+  appels: "calls {d}, answered {d}",
+  "dernier-contact": "last_contact_at IS NULL, last_contact_at {d}",
+  client: "client_name COLLATE NOCASE {d}",
+} as const;
+export type ProspectSort = keyof typeof SORT_SQL;
+export const isProspectSort = (s: string): s is ProspectSort => s in SORT_SQL;
+/** The direction a column starts with on the first click: text A→Z, numbers and dates biggest first. */
+export const defaultDir = (sort: ProspectSort): "asc" | "desc" => (sort === "contact" || sort === "entreprise" || sort === "client" ? "asc" : "desc");
+/** Reads ?tri= and ?ordre= from a URL: only known columns, "asc" or "desc". */
+export function parseSort(params: URLSearchParams): { sort?: ProspectSort; dir?: "asc" | "desc" } {
+  const sort = params.get("tri") ?? "";
+  if (!isProspectSort(sort)) return {};
+  const dir = params.get("ordre");
+  return { sort, dir: dir === "asc" || dir === "desc" ? dir : defaultDir(sort) };
+}
+function orderBy(q: ProspectQuery): string {
+  if (!q.sort || !isProspectSort(q.sort)) return "last_contact_at IS NULL, last_contact_at DESC, last_name COLLATE NOCASE";
+  const d = (q.dir ?? defaultDir(q.sort)) === "asc" ? "ASC" : "DESC";
+  return `${SORT_SQL[q.sort].replaceAll("{d}", d)}, id`;
 }
 
 export const PROSPECTS_PER_PAGE = 50;
@@ -159,7 +189,7 @@ async function list(db: Db, clientId: string | null, q: ProspectQuery): Promise<
                            LEFT JOIN lemlist_campaigns lc ON lc.client_id = x.client_id AND lc.id = x.campaign_id
                           WHERE x.client_id = rows.client_id AND x.prospect_id = rows.id ORDER BY x.occurred_at DESC LIMIT 1) AS campaign
            FROM rows WHERE ${w.sql}
-          ORDER BY last_contact_at IS NULL, last_contact_at DESC, last_name COLLATE NOCASE
+          ORDER BY ${orderBy(q)}
           LIMIT ?4 OFFSET ?5`,
       )
       .bind(clientId, ...w.params, PROSPECTS_PER_PAGE, (page - 1) * PROSPECTS_PER_PAGE)

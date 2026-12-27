@@ -109,5 +109,14 @@ Client Rendez-vous: « Calendrier » tab (month grid, Monday first, coloured by 
 Setter dashboard: status summary of all their meetings (`meetingStage`: à venir, avis attendu, facturables, pas qualifiés, no-show, annulés), click to filter.
 Login attempts are limited (5 per email, 20 per IP, 15 min; `login_failures`). Leaderboard points: rule set by an admin on Classement (`settings` table, `getPointsRule`; default 10 per meeting, no bonus).
 Client dashboard tiles are clickable: each opens the detail behind its number (`filterMeetings`, ?mois= / ?pris= / ?filtre= on Rendez-vous).
+Guillaume's feedback PDF of 24/12/2026 (26 points, branch `feature/guillaume-feedback`, migration 0018, `tests/feedback.test.ts`):
+custom periods everywhere a month was chosen (`customRange`, ?du=&au=); admin home « Activité des commerciaux » (same `setterStats` as Classement);
+setter note on a confirmed meeting (`meetings.setter_note`, shown to the client), no time zone field (Brussels); setters correct their own
+meetings until the client gives its verdict (`correctOwnMeeting`); confirmation call result on « Rendez-vous de demain » (`meetings.confirmation`,
+setters and admins only, cleared when the meeting moves); « Mes rappels » from the Flunter task's assigned user (`follow_ups.flunter_user_id`,
+filled at the next sync); sortable prospect columns (?tri=&ordre=, `SORT_SQL`); À traiter filters and lead history (?historique=);
+tables marked `.cards` turn into cards on phones (cells need `data-label`). Still open: the text of the email a lead replied to (no. 16; we store
+no email content), and Guillaume's answers on no. 21 (what a setter may correct) and no. 23 (should the client see the confirmation result).
+Local check without real data: `CLOUDFLARE_ENV=preview npx astro build`, then `npx wrangler dev --persist-to .wrangler/state` (`astro dev` cannot start workerd on this PC).
 Workers Free limits each run to 50 subrequests: `MAX_PAGES_PER_RUN` in `lemlist-sync.ts` can go up on
 Workers Paid.

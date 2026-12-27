@@ -3,7 +3,7 @@
 import { env } from "cloudflare:workers";
 import AppLayout from "../../layouts/AppLayout.astro";
 import { clientScope } from "../../lib/client-scope.ts";
-import { frMonth, lastMonths, monthRange } from "../../lib/time.ts";
+import { customRange, frMonth, frPeriod, lastMonths, monthRange } from "../../lib/time.ts";
 import { pct } from "../../lib/reporting.ts";
 import { fmtInt } from "../../lib/labels.ts";
 
@@ -15,7 +15,10 @@ const month = months.includes(Astro.url.searchParams.get("mois") ?? "") ? Astro.
 const campaigns = await scope.campaigns();
 const campaignParam = Astro.url.searchParams.get("campagne") ?? "";
 const campaign = campaigns.find((c) => c.id === campaignParam);
-const range = monthRange(month);
+// A month, or any period (?du=&au=, both days included).
+const custom = customRange(Astro.url.searchParams.get("du"), Astro.url.searchParams.get("au"));
+const range = custom ?? monthRange(month);
+const label = custom ? frPeriod(custom.fromDate, custom.toDate) : frMonth(month);
 
 const [phone, verdicts, email, perDay, monthly] = await Promise.all([
   scope.phoneTotals(range, campaign?.id),
@@ -25,6 +28,9 @@ const [phone, verdicts, email, perDay, monthly] = await Promise.all([
   scope.monthlyTotals(months.slice(0, 6), campaign?.id),
 ]);
 const maxDay = Math.max(1, ...perDay.map((d) => d.calls));
+// Rates only on meetings where the client said whether the prospect came (Guillaume, 24/12/2026).
+const withAttendance = verdicts.attended + verdicts.noShow;
+const showNumbers = perDay.length <= 45; // beyond that the bars are too thin for a number
 const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`).getUTCDay());
 ---
 
@@ -37,7 +43,7 @@ const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`
       <div>
         <label for="mois">Mois</label>
         <select id="mois" name="mois">
-          {months.map((m) => <option value={m} selected={m === month}>{frMonth(m)}</option>)}
+          {months.map((m) => <option value={m} selected={!custom && m === month}>{frMonth(m)}</option>)}
         </select>
       </div>
       <div>
@@ -49,9 +55,21 @@ const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`
       </div>
       <button class="btn" type="submit">Afficher</button>
     </form>
+    <form method="get">
+      {campaign && <input type="hidden" name="campagne" value={campaign.id} />}
+      <div>
+        <label for="du">Ou une période : du</label>
+        <input id="du" name="du" type="date" required value={custom?.fromDate ?? ""} />
+      </div>
+      <div>
+        <label for="au">au</label>
+        <input id="au" name="au" type="date" required value={custom?.toDate ?? ""} />
+      </div>
+      <button class="btn secondary" type="submit">Afficher la période</button>
+    </form>
   </div>
 
-  <div class="section-label">Téléphone{campaign ? ` · ${campaign.name}` : ""} · {frMonth(month)}</div>
+  <div class="section-label">Téléphone{campaign ? ` · ${campaign.name}` : ""} · {label}</div>
   <div class="tiles small four">
     <div class="tile">
       <div class="label">Appels</div>
@@ -73,7 +91,7 @@ const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`
     </div>
   </div>
 
-  <div class="section-label">Rendez-vous passés · {frMonth(month)} <span class="muted" style="font-weight:500">(ton avis sur chaque rendez-vous)</span></div>
+  <div class="section-label">Rendez-vous passés · {label} <span class="muted" style="font-weight:500">(ton avis sur chaque rendez-vous)</span></div>
   <div class="tiles small four">
     <div class="tile">
       <div class="label">Rendez-vous passés</div>
@@ -88,16 +106,16 @@ const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`
     <div class="tile">
       <div class="label">Honorés</div>
       <div class="value">{fmtInt(verdicts.attended)}</div>
-      <div class="hint">{pct(verdicts.attended, verdicts.held)} des rendez-vous passés</div>
+      <div class="hint">{pct(verdicts.attended, withAttendance)} des rendez-vous avec ton avis</div>
     </div>
     <div class="tile">
       <div class="label">No-show</div>
       <div class="value">{fmtInt(verdicts.noShow)}</div>
-      <div class="hint">{pct(verdicts.noShow, verdicts.held)} des rendez-vous passés</div>
+      <div class="hint">{pct(verdicts.noShow, withAttendance)} des rendez-vous avec ton avis</div>
     </div>
   </div>
 
-  <div class="section-label">E-mail{campaign ? ` · ${campaign.name}` : ""} · {frMonth(month)}</div>
+  <div class="section-label">E-mail{campaign ? ` · ${campaign.name}` : ""} · {label}</div>
   <div class="tiles small four">
     <div class="tile">
       <div class="label">Envoyés</div>
@@ -125,9 +143,13 @@ const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`
     {
       phone.calls ? (
         <>
-          <div class="bars" role="img" aria-label={`Appels par jour en ${frMonth(month)}`}>
+          <p class="muted" style="margin:0 0 4px;font-size:13px">
+            Le nombre au-dessus de chaque barre est le nombre d'appels du jour. Jour le plus actif : <strong>{maxDay}</strong> appels.
+          </p>
+          <div class="bars" role="img" aria-label={`Appels par jour, ${label}`}>
             {perDay.map((d) => (
               <div class={`b ${isWeekend(d.date) ? "weekend" : ""}`} title={`${d.date.split("-").reverse().join("/")} : ${d.calls} appels, ${d.answered} décrochés`}>
+                {showNumbers && d.calls > 0 && <em>{d.calls}</em>}
                 <span style={`height:${((d.calls - d.answered) / maxDay) * 100}%`} />
                 <span class="ans" style={`height:${(d.answered / maxDay) * 100}%`} />
               </div>
@@ -149,7 +171,7 @@ const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`
           </div>
         </>
       ) : (
-        <p class="muted" style="margin:0">Aucun appel ce mois-là.</p>
+        <p class="muted" style="margin:0">Aucun appel sur cette période.</p>
       )
     }
   </div>

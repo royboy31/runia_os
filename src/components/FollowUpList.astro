@@ -4,25 +4,61 @@ import { env } from "cloudflare:workers";
 import { clientScope } from "../lib/client-scope.ts";
 import { frDate } from "../lib/http.ts";
 import { prospectName } from "../lib/meetings.ts";
+import { foldText } from "../lib/prospects.ts";
+import { customRange, localDate } from "../lib/time.ts";
 
 interface Props {
   kind: "callback" | "email_request";
 }
 const { kind } = Astro.props;
 const scope = clientScope(env.DB, Astro.locals.user);
-const rows = await scope.followUps(kind);
-const today = new Date().toISOString().slice(0, 10);
+const all = await scope.followUps(kind);
+const today = localDate(new Date());
+// Search and date filter: the callback date for « À recontacter », the day it was noted for « Demandes de mail ».
+const sp = Astro.url.searchParams;
+const search = (sp.get("q") ?? "").trim().slice(0, 100);
+const needle = foldText(search);
+const period = customRange(sp.get("du") || sp.get("au"), sp.get("au") || sp.get("du"));
+const dayOf = (r: (typeof all)[number]) => (kind === "callback" ? r.due_date : localDate(r.created_at));
+const rows = all.filter((r) => {
+  const d = dayOf(r);
+  return (
+    (!needle || foldText([r.first_name, r.last_name, r.company, r.email, r.phone, r.reason].filter(Boolean).join(" ")).includes(needle)) &&
+    (!period || (!!d && d >= period.fromDate && d <= period.toDate))
+  );
+});
+const filtered = !!(needle || period);
 const csv = kind === "callback" ? "/client/export/a-recontacter.csv" : "/client/export/demandes-de-mail.csv";
 ---
 
+<div class="toolbar card" style="padding:14px 16px">
+  <form method="get">
+    <div>
+      <label for="q">Rechercher</label>
+      <input id="q" name="q" value={search} placeholder="Nom, entreprise, e-mail…" maxlength="100" />
+    </div>
+    <div>
+      <label for="du">{kind === "callback" ? "À rappeler du" : "Noté du"}</label>
+      <input id="du" name="du" type="date" value={period?.fromDate ?? ""} />
+    </div>
+    <div>
+      <label for="au">au</label>
+      <input id="au" name="au" type="date" value={period?.toDate ?? ""} />
+    </div>
+    <button class="btn" type="submit">Filtrer</button>
+    {filtered && <a class="btn secondary" href="?">Tout afficher</a>}
+  </form>
+</div>
 <div class="spread" style="margin-bottom:14px">
-  <span class="muted">{rows.length} contact{rows.length > 1 ? "s" : ""}</span>
-  {rows.length > 0 && <a class="btn small secondary" href={csv}>Exporter en CSV</a>}
+  <span class="muted">
+    {rows.length} contact{rows.length > 1 ? "s" : ""}{filtered && <> sur {all.length}</>}
+  </span>
+  {all.length > 0 && <a class="btn small secondary" href={csv}>Exporter en CSV{filtered ? " (toute la liste)" : ""}</a>}
 </div>
 {
   rows.length ? (
     <div class="table-wrap">
-      <table>
+      <table class="cards">
         <thead>
           <tr>
             {kind === "callback" && <th>À rappeler vers</th>}
@@ -38,23 +74,27 @@ const csv = kind === "callback" ? "/client/export/a-recontacter.csv" : "/client/
           {rows.map((r) => (
             <tr>
               {kind === "callback" && (
-                <td style="white-space:nowrap">
-                  <strong>{frDate(r.due_date)}</strong>
-                  {r.due_date && r.due_date <= today && <span class="badge warn" style="margin-left:6px">C'est le moment</span>}
+                <td style="white-space:nowrap" data-label="À rappeler vers">
+                  <span>
+                    <strong>{frDate(r.due_date)}</strong>
+                    {r.due_date && r.due_date <= today && <span class="badge warn" style="margin-left:6px">C'est le moment</span>}
+                  </span>
                 </td>
               )}
-              <td>{prospectName(r)}</td>
-              <td>{r.company ?? "—"}</td>
-              <td style="white-space:nowrap">{r.phone ?? "—"}</td>
-              <td>{r.email ?? "—"}</td>
-              <td>{r.reason ?? "—"}</td>
-              <td style="white-space:nowrap">{frDate(r.created_at)}</td>
+              <td data-label="Contact">
+                <a class="strong" href={`/client/prospects/${r.prospect_id}`} title="Voir la fiche du contact">{prospectName(r)}</a>
+              </td>
+              <td data-label="Entreprise">{r.company ?? "—"}</td>
+              <td style="white-space:nowrap" data-label="Téléphone">{r.phone ? <a href={`tel:${r.phone.replace(/\s/g, "")}`}>{r.phone}</a> : "—"}</td>
+              <td data-label="E-mail">{r.email ? <a href={`mailto:${r.email}`} style="overflow-wrap:anywhere">{r.email}</a> : "—"}</td>
+              <td data-label="Raison">{r.reason ?? "—"}</td>
+              <td style="white-space:nowrap" data-label="Noté le">{frDate(r.created_at)}</td>
             </tr>
           ))}
         </tbody>
       </table>
     </div>
   ) : (
-    <div class="card muted">Aucun contact dans cette liste pour le moment.</div>
+    <div class="card muted">{filtered ? "Aucun contact ne correspond à ces filtres." : "Aucun contact dans cette liste pour le moment."}</div>
   )
 }

@@ -16,6 +16,7 @@ import {
   type MeetingRow,
 } from "../../../lib/meetings.ts";
 import { attendanceLabel, STAGE_LABEL, STATUS_BADGE, STATUS_LABEL } from "../../../lib/labels.ts";
+import { foldText } from "../../../lib/prospects.ts";
 
 const scope = clientScope(env.DB, Astro.locals.user);
 if (!(await scope.client())) return new Response("Cet espace client n'est plus actif. Contacte Runia.", { status: 403 });
@@ -55,14 +56,30 @@ const detail = {
   bookedMonth: isMonth(sp.get("pris")) ? sp.get("pris")! : "",
 } as const;
 const detailOn = view !== "calendar" && !!(detail.filter || detail.meetingMonth || detail.bookedMonth);
-const allMeetings = await scope.meetings({ when, limit: view === "calendar" || detailOn ? 1000 : 500 });
-const meetings = detailOn
-  ? filterMeetings(allMeetings, {
-      filter: detail.filter,
-      meetingRange: detail.meetingMonth ? monthRange(detail.meetingMonth) : undefined,
-      bookedRange: detail.bookedMonth ? monthRange(detail.bookedMonth) : undefined,
-    })
-  : allMeetings;
+// Search bar and status filter (Guillaume, 24/12/2026). The month filter is ?mois= above.
+const search = (sp.get("q") ?? "").trim().slice(0, 100);
+const stage = MEETING_STAGES.find((s) => s === sp.get("statut")) ?? "";
+const listFilterOn = view !== "calendar" && !!(search || stage);
+const allMeetings = await scope.meetings({ when, limit: view === "calendar" || detailOn || listFilterOn ? 1000 : 500 });
+const now = new Date().toISOString();
+const needle = foldText(search);
+const meetings = (
+  detailOn
+    ? filterMeetings(allMeetings, {
+        filter: detail.filter,
+        meetingRange: detail.meetingMonth ? monthRange(detail.meetingMonth) : undefined,
+        bookedRange: detail.bookedMonth ? monthRange(detail.bookedMonth) : undefined,
+      })
+    : allMeetings
+).filter(
+  (m) =>
+    view === "calendar" ||
+    ((!stage || meetingStage(m, now) === stage) &&
+      (!needle || foldText([m.first_name, m.last_name, m.company, m.email, m.phone, m.job_title].filter(Boolean).join(" ")).includes(needle))),
+);
+// Months offered by the month filter: the next 3 (upcoming meetings) and the last 12.
+const filterMonths = [3, 2, 1, 0, -1, -2, -3, -4, -5, -6, -7, -8, -9, -10, -11].map((n) => addMonths(currentMonth(), n));
+const vueKey = vue in VIEWS ? vue : "a-venir";
 const detailLabel = [
   detail.filter && MEETING_FILTERS[detail.filter],
   detail.meetingMonth && `rendez-vous de ${frMonth(detail.meetingMonth)}`,
@@ -70,7 +87,6 @@ const detailLabel = [
 ]
   .filter(Boolean)
   .join(" · ");
-const now = new Date().toISOString();
 const today = localDate(new Date());
 const byDay = new Map<string, MeetingRow[]>();
 if (view === "calendar") {
@@ -102,12 +118,43 @@ const monthCount = [...byDay.entries()].filter(([d]) => d.slice(0, 7) === month)
   </div>
 
   {
-    detailOn && (
+    view !== "calendar" && (
+      <div class="toolbar card" style="padding:14px 16px">
+        <form method="get">
+          <input type="hidden" name="vue" value={vueKey} />
+          {detail.filter && <input type="hidden" name="filtre" value={detail.filter} />}
+          {detail.bookedMonth && <input type="hidden" name="pris" value={detail.bookedMonth} />}
+          <div>
+            <label for="q">Rechercher</label>
+            <input id="q" name="q" value={search} placeholder="Nom, entreprise, e-mail…" maxlength="100" />
+          </div>
+          <div>
+            <label for="mois">Mois du rendez-vous</label>
+            <select id="mois" name="mois">
+              <option value="">Tous les mois</option>
+              {filterMonths.map((m) => <option value={m} selected={m === detail.meetingMonth}>{frMonth(m)}</option>)}
+            </select>
+          </div>
+          <div>
+            <label for="statut">Statut</label>
+            <select id="statut" name="statut">
+              <option value="">Tous les statuts</option>
+              {MEETING_STAGES.map((s) => <option value={s} selected={s === stage}>{STAGE_LABEL[s].text}</option>)}
+            </select>
+          </div>
+          <button class="btn" type="submit">Filtrer</button>
+        </form>
+      </div>
+    )
+  }
+
+  {
+    (detailOn || listFilterOn) && (
       <div class="flash ok spread">
         <span>
-          Filtre : <strong>{detailLabel}</strong> · {meetings.length} rendez-vous
+          Filtre : <strong>{[detailLabel, stage && STAGE_LABEL[stage].text, search && `« ${search} »`].filter(Boolean).join(" · ")}</strong> · {meetings.length} rendez-vous
         </span>
-        <a class="btn small secondary" href={`?vue=${vue in VIEWS ? vue : "a-venir"}`}>Tout afficher</a>
+        <a class="btn small secondary" href={`?vue=${vueKey}`}>Tout afficher</a>
       </div>
     )
   }
@@ -151,19 +198,18 @@ const monthCount = [...byDay.entries()].filter(([d]) => d.slice(0, 7) === month)
       </>
     ) : meetings.length ? (
       <div class="table-wrap">
-        <table class="dense">
+        <table class="dense cards">
           <thead>
             <tr>
               <th>Contact</th>
               <th>Entreprise</th>
-              <th>Appel</th>
               <th>Date RDV</th>
               <th>Enregistrement</th>
               <th>Statut</th>
               <th>Qualification</th>
               <th>Présence</th>
-              <th>Historique</th>
-              <th class="stick"><span class="sr-only">Action</span></th>
+              <th><span class="sr-only">Enregistrer mon avis</span></th>
+              <th>Appel</th>
             </tr>
           </thead>
           <tbody>
@@ -178,7 +224,8 @@ const monthCount = [...byDay.entries()].filter(([d]) => d.slice(0, 7) === month)
               const name = prospectName(m);
               return (
                 <tr>
-                  <td>
+                  <td data-label="Contact">
+                    <div>
                     <a class="strong" href={`/client/rendez-vous/${m.id}`}>{name}</a>
                     {m.phone && (
                       <div class="small-line">
@@ -190,16 +237,18 @@ const monthCount = [...byDay.entries()].filter(([d]) => d.slice(0, 7) === month)
                         <a href={`mailto:${m.email}`} title={m.email}>{m.email}</a>
                       </div>
                     )}
+                    </div>
                   </td>
-                  <td>
-                    {m.company ?? "—"}
-                    {m.job_title && <div class="small-line">{m.job_title}</div>}
+                  <td data-label="Entreprise">
+                    <div>
+                      {m.company ?? "—"}
+                      {m.job_title && <div class="small-line">{m.job_title}</div>}
+                    </div>
                   </td>
-                  <td class="nowrap">{frDate(m.call_at)}</td>
-                  <td class="nowrap">
+                  <td class="nowrap" data-label="Date RDV">
                     <strong>{frDateTime(m.meeting_at, m.timezone)}</strong>
                   </td>
-                  <td>
+                  <td data-label="Enregistrement">
                     {m.recording_url ? (
                       <a href={m.recording_url} target="_blank" rel="noopener noreferrer">
                         Écouter
@@ -208,10 +257,10 @@ const monthCount = [...byDay.entries()].filter(([d]) => d.slice(0, 7) === month)
                       <span class="muted">—</span>
                     )}
                   </td>
-                  <td>
+                  <td data-label="Statut">
                     <span class={`badge ${STATUS_BADGE[m.status]}`}>{STATUS_LABEL[m.status]}</span>
                   </td>
-                  <td class="verdict">
+                  <td class="verdict" data-label="Qualification">
                     {open ? (
                       <>
                         <select form={formId} name="qualification" class={`pick ${q}`} aria-label={`Qualification du rendez-vous avec ${name}`}>
@@ -225,7 +274,7 @@ const monthCount = [...byDay.entries()].filter(([d]) => d.slice(0, 7) === month)
                       "—"
                     )}
                   </td>
-                  <td>
+                  <td data-label="Présence">
                     {open && m.meeting_at < now ? (
                       <select form={formId} name="attendance" class={`pick ${p}`} aria-label={`Présence au rendez-vous avec ${name}`}>
                         <option value="" selected={!p}>À indiquer</option>
@@ -236,10 +285,7 @@ const monthCount = [...byDay.entries()].filter(([d]) => d.slice(0, 7) === month)
                       <span class={`badge ${a.badge}`}>{a.text}</span>
                     )}
                   </td>
-                  <td>
-                    <a href={`/client/rendez-vous/${m.id}#historique`} title="Voir l'historique du prospect">Voir</a>
-                  </td>
-                  <td class="stick">
+                  <td class="full">
                     {open && (
                       <form id={formId} method="post">
                         <input type="hidden" name="meeting" value={m.id} />
@@ -247,6 +293,7 @@ const monthCount = [...byDay.entries()].filter(([d]) => d.slice(0, 7) === month)
                       </form>
                     )}
                   </td>
+                  <td class="nowrap" data-label="Appel">{frDate(m.call_at)}</td>
                 </tr>
               );
             })}

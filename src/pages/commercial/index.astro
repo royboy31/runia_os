@@ -3,8 +3,9 @@
 import { env } from "cloudflare:workers";
 import AppLayout from "../../layouts/AppLayout.astro";
 import { setterStats } from "../../lib/team.ts";
-import { listMeetings, MEETING_STAGES, meetingStage, prospectName, type MeetingStage } from "../../lib/meetings.ts";
-import { frDateTime, frDuration, periodRange } from "../../lib/time.ts";
+import { correctOwnMeeting, listMeetings, listSetterCallbacks, MEETING_STAGES, MeetingError, meetingStage, prospectName, type MeetingStage } from "../../lib/meetings.ts";
+import { customRange, frDateTime, frDuration, frPeriod, frTime, localDate, periodRange } from "../../lib/time.ts";
+import { field, frDate } from "../../lib/http.ts";
 import { pct } from "../../lib/reporting.ts";
 import { attendanceLabel, fmtInt, qualificationLabel, STAGE_LABEL, STATUS_BADGE, STATUS_LABEL } from "../../lib/labels.ts";
 
@@ -12,11 +13,31 @@ const user = Astro.locals.user!;
 const PERIODS = { jour: "day", semaine: "week", mois: "month" } as const;
 const periode = (Astro.url.searchParams.get("periode") ?? "mois") as keyof typeof PERIODS;
 const period = PERIODS[periode] ?? "month";
-const [stats, monthStats, meetings] = await Promise.all([
-  setterStats(env.DB, periodRange(period)),
-  period === "month" ? Promise.resolve(null) : setterStats(env.DB, periodRange("month")),
+// Any period (?du=&au=) besides today / this week / this month.
+const custom = customRange(Astro.url.searchParams.get("du"), Astro.url.searchParams.get("au"));
+
+// A setter corrects one of their own meetings (date, moved, cancelled), never the client's verdict.
+let error = "";
+let ok = "";
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  try {
+    await correctOwnMeeting(env.DB, user.id, field(form, "meeting"), { action: field(form, "action"), date: field(form, "date"), time: field(form, "time") });
+    ok = "Rendez-vous corrigé.";
+  } catch (e) {
+    if (!(e instanceof MeetingError)) throw e;
+    error = e.message;
+  }
+}
+
+const [stats, monthStats, meetings, callbacks] = await Promise.all([
+  setterStats(env.DB, custom ?? periodRange(period)),
+  period === "month" && !custom ? Promise.resolve(null) : setterStats(env.DB, periodRange("month")),
   listMeetings(env.DB, { setterUserId: user.id, when: "all", limit: 1000 }),
+  listSetterCallbacks(env.DB, user.id),
 ]);
+const today = localDate(new Date());
+const dueCallbacks = callbacks.filter((c) => c.due_date && c.due_date <= today).length;
 const empty = { calls: 0, answered: 0, talk_s: 0, meetings: 0, qualified_attended: 0, no_shows: 0, monthly_goal: null, points: 0 };
 const me = stats.find((s) => s.user_id === user.id) ?? empty;
 const meMonth = (monthStats ?? stats).find((s) => s.user_id === user.id) ?? empty;
@@ -27,17 +48,35 @@ const stageCount = Object.fromEntries(MEETING_STAGES.map((s) => [s, 0])) as Reco
 for (const m of meetings) stageCount[meetingStage(m, now)]++;
 const suivi = MEETING_STAGES.find((s) => s === Astro.url.searchParams.get("suivi")) ?? null;
 const shown = (suivi ? meetings.filter((m) => meetingStage(m, now) === suivi) : meetings).slice(0, 50);
-const keep = (s: MeetingStage | null) => `?periode=${periode in PERIODS ? periode : "mois"}${s ? `&suivi=${s}` : ""}#suivi`;
+const periodQuery = custom ? `du=${custom.fromDate}&au=${custom.toDate}` : `periode=${periode in PERIODS ? periode : "mois"}`;
+const keep = (s: MeetingStage | null) => `?${periodQuery}${s ? `&suivi=${s}` : ""}#suivi`;
 ---
 
 <AppLayout title="Mes chiffres">
   <h1>Bonjour {user.name}</h1>
   <p class="sub">Tu continues à travailler dans Flunter : ici, tu trouves ce que Flunter ne montre pas, dont l'avis des clients sur tes rendez-vous.</p>
 
+  {error && <div class="flash error">{error}</div>}
+  {ok && <div class="flash ok">{ok}</div>}
+
   <div class="tabs">
-    <a href="?periode=jour" class={period === "day" ? "active" : ""}>Aujourd'hui</a>
-    <a href="?periode=semaine" class={period === "week" ? "active" : ""}>Cette semaine</a>
-    <a href="?periode=mois" class={period === "month" ? "active" : ""}>Ce mois-ci</a>
+    <a href="?periode=jour" class={!custom && period === "day" ? "active" : ""}>Aujourd'hui</a>
+    <a href="?periode=semaine" class={!custom && period === "week" ? "active" : ""}>Cette semaine</a>
+    <a href="?periode=mois" class={!custom && period === "month" ? "active" : ""}>Ce mois-ci</a>
+    {custom && <a href={`?${periodQuery}`} class="active">{frPeriod(custom.fromDate, custom.toDate)}</a>}
+  </div>
+  <div class="toolbar">
+    <form method="get">
+      <div>
+        <label for="du">Autre période : du</label>
+        <input id="du" name="du" type="date" required value={custom?.fromDate ?? ""} />
+      </div>
+      <div>
+        <label for="au">au</label>
+        <input id="au" name="au" type="date" required value={custom?.toDate ?? ""} />
+      </div>
+      <button class="btn secondary" type="submit">Afficher</button>
+    </form>
   </div>
 
   <div class="tiles">
@@ -73,7 +112,7 @@ const keep = (s: MeetingStage | null) => `?periode=${periode in PERIODS ? period
           <strong>Objectif du mois : {meMonth.monthly_goal} rendez-vous</strong>
           <span class="muted">
             {meMonth.meetings} / {meMonth.monthly_goal}
-            {rank > 0 && period === "month" && <> · {rank}e au classement</>}
+            {rank > 0 && period === "month" && !custom && <> · {rank}e au classement</>}
           </span>
         </div>
         <div class="progress" style="margin-top:10px">
@@ -81,6 +120,52 @@ const keep = (s: MeetingStage | null) => `?periode=${periode in PERIODS ? period
         </div>
       </div>
     ) : null
+  }
+
+  <h2 id="rappels">
+    Mes rappels {dueCallbacks > 0 && <span class="badge warn" style="margin-left:6px;vertical-align:middle">{dueCallbacks} à faire</span>}
+  </h2>
+  <p class="sub" style="margin-top:-6px">Tes rappels ouverts dans Flunter, ceux d'aujourd'hui et en retard en premier.</p>
+  {
+    callbacks.length ? (
+      <div class="table-wrap">
+        <table class="cards">
+          <thead>
+            <tr>
+              <th>À rappeler</th>
+              <th>Client</th>
+              <th>Contact</th>
+              <th>Téléphone</th>
+              <th>Raison</th>
+            </tr>
+          </thead>
+          <tbody>
+            {callbacks.slice(0, 100).map((c) => (
+              <tr>
+                <td class="nowrap" data-label="À rappeler">
+                  <span>
+                    <strong>{frDate(c.due_date)}</strong>
+                    {c.due_date && c.due_date < today && <span class="badge danger" style="margin-left:6px">En retard</span>}
+                    {c.due_date === today && <span class="badge warn" style="margin-left:6px">Aujourd'hui</span>}
+                  </span>
+                </td>
+                <td data-label="Client">{c.client_name}</td>
+                <td data-label="Contact">
+                  <span>
+                    {prospectName(c)}
+                    {c.company && <span class="muted"> · {c.company}</span>}
+                  </span>
+                </td>
+                <td class="nowrap" data-label="Téléphone">{c.phone ? <a href={`tel:${c.phone.replace(/\s/g, "")}`}>{c.phone}</a> : "—"}</td>
+                <td data-label="Raison">{c.reason ?? "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : (
+      <div class="card muted">Aucun rappel ouvert à ton nom dans Flunter.</div>
+    )
   }
 
   <h2 id="suivi">Suivi de mes rendez-vous</h2>
@@ -109,6 +194,7 @@ const keep = (s: MeetingStage | null) => `?periode=${periode in PERIODS ? period
               <th>Qualification</th>
               <th>Présence</th>
               <th>Suivi</th>
+              <th />
             </tr>
           </thead>
           <tbody>
@@ -128,13 +214,41 @@ const keep = (s: MeetingStage | null) => `?periode=${periode in PERIODS ? period
                   </td>
                   <td>
                     {m.status === "cancelled" ? "—" : <span class={`badge ${q.badge}`}>{q.text}</span>}
-                    {m.qualification_reason && <div class="muted" style="font-size:12.5px;margin-top:3px">{m.qualification_reason}</div>}
+                    {m.qualification_reason && (
+                      <div class="muted" style="font-size:12.5px;margin-top:3px">
+                        <strong>Raison du client : </strong>
+                        {m.qualification_reason}
+                      </div>
+                    )}
                   </td>
                   <td>
                     <span class={`badge ${a.badge}`}>{a.text}</span>
                   </td>
                   <td>
                     <span class={`badge ${STAGE_LABEL[meetingStage(m, now)].badge}`}>{STAGE_LABEL[meetingStage(m, now)].text}</span>
+                  </td>
+                  <td style="min-width:150px">
+                    {!m.qualification && !m.attendance ? (
+                      <details>
+                        <summary class="btn small secondary">Corriger</summary>
+                        <form method="post" action={keep(suivi)} style="margin-top:8px">
+                          <input type="hidden" name="meeting" value={m.id} />
+                          <label>Date et heure</label>
+                          <input type="date" name="date" required value={localDate(m.meeting_at, m.timezone)} />
+                          <input type="time" name="time" required value={frTime(m.meeting_at, m.timezone)} />
+                          <button class="btn small" type="submit" name="action" value="fix" title="La date ou l'heure était mal encodée">Corriger la date</button>
+                          <button class="btn small secondary" type="submit" name="action" value="moved" title="Le prospect a déplacé le rendez-vous" style="margin-top:6px">Rendez-vous déplacé</button>
+                        </form>
+                        <form method="post" action={keep(suivi)} style="margin-top:6px">
+                          <input type="hidden" name="meeting" value={m.id} />
+                          <button class="btn small secondary" type="submit" name="action" value={m.status === "cancelled" ? "active" : "cancelled"}>
+                            {m.status === "cancelled" ? "Rétablir" : "Annuler le RDV"}
+                          </button>
+                        </form>
+                      </details>
+                    ) : (
+                      <span class="muted" style="font-size:12.5px" title="Le client a donné son avis : seul un admin peut encore corriger">—</span>
+                    )}
                   </td>
                 </tr>
               );

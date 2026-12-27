@@ -3,10 +3,10 @@
 // Admins correct moves and cancellations here (no calendar sync in V1).
 import { env } from "cloudflare:workers";
 import AppLayout from "../../layouts/AppLayout.astro";
-import { addMeetingByHand, isBillable, listMeetings, MeetingError, prospectName, updateMeetingSchedule } from "../../lib/meetings.ts";
+import { addMeetingByHand, CONFIRMATIONS, isBillable, listMeetings, MeetingError, prospectName, updateMeetingSchedule } from "../../lib/meetings.ts";
 import { listClients, listUsers } from "../../lib/admin.ts";
 import { field } from "../../lib/http.ts";
-import { frDateTime, frMonth, lastMonths, localDate, MEETING_TIMEZONES, monthRange, TZ } from "../../lib/time.ts";
+import { customRange, frDateTime, frMonth, frPeriod, lastMonths, localDate, MEETING_TIMEZONES, monthRange, TZ } from "../../lib/time.ts";
 import { attendanceLabel, fmtInt, qualificationLabel, STATUS_BADGE, STATUS_LABEL } from "../../lib/labels.ts";
 
 let error = "";
@@ -50,18 +50,22 @@ function nextMonths(n: number) {
 }
 const month = months.includes(Astro.url.searchParams.get("mois") ?? "") ? Astro.url.searchParams.get("mois")! : lastMonths(1)[0];
 const client = clients.find((c) => c.id === Astro.url.searchParams.get("client"));
-const meetings = (await listMeetings(env.DB, { clientId: client?.id, range: monthRange(month), when: "all", limit: 1000 })).reverse();
+// A month, or any period (?du=&au=, both days included), by meeting date.
+const custom = customRange(Astro.url.searchParams.get("du"), Astro.url.searchParams.get("au"));
+const label = custom ? frPeriod(custom.fromDate, custom.toDate) : frMonth(month);
+const meetings = (await listMeetings(env.DB, { clientId: client?.id, range: custom ?? monthRange(month), when: "all", limit: 1000 })).reverse();
 const now = new Date().toISOString();
 const active = meetings.filter((m) => m.status !== "cancelled");
 const billable = active.filter(isBillable).length;
 const noShows = active.filter((m) => m.attendance === "no_show").length;
 const waiting = active.filter((m) => m.meeting_at < now && (!m.qualification || !m.attendance)).length;
-const query = (extra: Record<string, string>) => new URLSearchParams({ mois: month, ...(client ? { client: client.id } : {}), ...extra }).toString();
+const query = (extra: Record<string, string>) =>
+  new URLSearchParams({ ...(custom ? { du: custom.fromDate, au: custom.toDate } : { mois: month }), ...(client ? { client: client.id } : {}), ...extra }).toString();
 ---
 
 <AppLayout title="Rendez-vous">
   <h1>Rendez-vous</h1>
-  <p class="sub">Tous les rendez-vous du mois (par date du rendez-vous). Facturable = qualifié <strong>et</strong> honoré, selon l'avis du client.</p>
+  <p class="sub">Tous les rendez-vous de la période choisie (par date du rendez-vous) : <strong>{label}</strong>. Facturable = qualifié <strong>et</strong> honoré, selon l'avis du client.</p>
 
   {error && <div class="flash error">{error}</div>}
   {ok && <div class="flash ok">{ok}</div>}
@@ -71,8 +75,16 @@ const query = (extra: Record<string, string>) => new URLSearchParams({ mois: mon
       <div>
         <label for="mois">Mois</label>
         <select id="mois" name="mois">
-          {months.map((m) => <option value={m} selected={m === month}>{frMonth(m)}</option>)}
+          {months.map((m) => <option value={m} selected={!custom && m === month}>{frMonth(m)}</option>)}
         </select>
+      </div>
+      <div>
+        <label for="du">Ou du</label>
+        <input id="du" name="du" type="date" value={custom?.fromDate ?? ""} />
+      </div>
+      <div>
+        <label for="au">au</label>
+        <input id="au" name="au" type="date" value={custom?.toDate ?? ""} />
       </div>
       <div>
         <label for="client">Client</label>
@@ -87,6 +99,7 @@ const query = (extra: Record<string, string>) => new URLSearchParams({ mois: mon
         </select>
       </div>
       <button class="btn" type="submit">Afficher</button>
+      {custom && <a class="btn secondary" href={`?mois=${month}${client ? `&client=${client.id}` : ""}`}>Revenir au mois</a>}
     </form>
   </div>
 
@@ -188,7 +201,14 @@ const query = (extra: Record<string, string>) => new URLSearchParams({ mois: mon
               const a = attendanceLabel(m, now);
               return (
                 <tr>
-                  <td style="white-space:nowrap">{frDateTime(m.meeting_at, m.timezone)}</td>
+                  <td style="white-space:nowrap">
+                    {frDateTime(m.meeting_at, m.timezone)}
+                    {m.confirmation && (
+                      <div style="margin-top:3px" title="Résultat de l'appel de confirmation de la veille">
+                        <span class={`badge ${CONFIRMATIONS[m.confirmation].badge}`}>Appel : {CONFIRMATIONS[m.confirmation].text}</span>
+                      </div>
+                    )}
+                  </td>
                   <td>
                     <a href={`/admin/clients/${m.client_id}`}>{m.client_name}</a>
                   </td>
@@ -236,7 +256,7 @@ const query = (extra: Record<string, string>) => new URLSearchParams({ mois: mon
         </table>
       </div>
     ) : (
-      <div class="card muted">Aucun rendez-vous pour ce mois.</div>
+      <div class="card muted">Aucun rendez-vous sur cette période.</div>
     )
   }
 </AppLayout>

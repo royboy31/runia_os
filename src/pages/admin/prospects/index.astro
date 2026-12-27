@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import AppLayout from "../../../layouts/AppLayout.astro";
 import ProspectTable from "../../../components/ProspectTable.astro";
 import { listClients } from "../../../lib/admin.ts";
-import { isProspectFilter, listProspects, listProspectsAllClients, prospectCounts, prospectCountsAllClients } from "../../../lib/prospects.ts";
+import { isProspectFilter, parseSort, listProspects, listProspectsAllClients, prospectCounts, prospectCountsAllClients } from "../../../lib/prospects.ts";
 import { lemlistCampaigns } from "../../../lib/reporting.ts";
 
 const clients = await listClients(env.DB);
@@ -17,8 +17,8 @@ const campaigns = client ? await lemlistCampaigns(env.DB, client.id) : [];
 const campaignId = campaigns.some((c) => c.id === sp.get("campagne")) ? sp.get("campagne")! : "";
 const page = Math.max(1, Math.min(1000, Number(sp.get("page")) || 1));
 const [list, counts] = client
-  ? await Promise.all([listProspects(env.DB, client.id, { filter, search, campaignId, page }), prospectCounts(env.DB, client.id, { search, campaignId })])
-  : await Promise.all([listProspectsAllClients(env.DB, { filter, search, page }), prospectCountsAllClients(env.DB, { search })]);
+  ? await Promise.all([listProspects(env.DB, client.id, { filter, search, campaignId, page, ...parseSort(sp) }), prospectCounts(env.DB, client.id, { search, campaignId })])
+  : await Promise.all([listProspectsAllClients(env.DB, { filter, search, page, ...parseSort(sp) }), prospectCountsAllClients(env.DB, { search })]);
 ---
 
 <AppLayout title="Prospects">

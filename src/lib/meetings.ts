@@ -4,7 +4,7 @@
 
 import type { Db } from "./db.ts";
 import { nowIso } from "./db.ts";
-import { isValidTimezone, localDate, zonedToUtc, type Range } from "./time.ts";
+import { isValidTimezone, localDate, TZ, zonedToUtc, type Range } from "./time.ts";
 
 export class MeetingError extends Error {}
 
@@ -39,12 +39,25 @@ export interface MeetingRow {
   recording_url: string | null;
   /** Name of the admin who added it by hand, else null. */
   added_by_name: string | null;
+  /** Short note typed by the setter when confirming the meeting; the client reads it. */
+  setter_note: string | null;
+  /** Result of the confirmation call made the day before (setters and admins only). */
+  confirmation: Confirmation | null;
+  confirmation_at: string | null;
 }
+
+export type Confirmation = "confirmed" | "unreachable" | "to_move";
+export const CONFIRMATIONS: Record<Confirmation, { text: string; badge: string }> = {
+  confirmed: { text: "Confirmé", badge: "ok" },
+  unreachable: { text: "Pas joint", badge: "warn" },
+  to_move: { text: "À déplacer", badge: "danger" },
+};
 
 const MEETING_SELECT = `
 SELECT m.id, m.client_id, c.name AS client_name, m.prospect_id, p.first_name, p.last_name, p.company, p.email, p.phone, p.job_title,
        u.name AS setter_name, m.setter_user_id, m.source, m.call_at, coalesce(m.call_at, m.created_at) AS booked_at, m.meeting_at, m.timezone, m.status, m.qualification,
-       m.qualification_reason, m.attendance, m.client_note, m.call_summary, m.recording_url, ab.name AS added_by_name
+       m.qualification_reason, m.attendance, m.client_note, m.call_summary, m.recording_url, ab.name AS added_by_name,
+       m.setter_note, m.confirmation, m.confirmation_at
   FROM meetings m
   JOIN prospects p ON p.id = m.prospect_id
   JOIN clients c ON c.id = m.client_id
@@ -109,7 +122,8 @@ export function meetingStage(m: Pick<MeetingRow, "status" | "meeting_at" | "qual
   return "awaiting";
 }
 
-export interface MeetingFilter {
+/** What listMeetings filters on (named apart from MeetingFilter, the tile filter above). */
+export interface MeetingQuery {
   clientId?: string;
   setterUserId?: string;
   prospectId?: string;
@@ -118,7 +132,7 @@ export interface MeetingFilter {
   limit?: number;
 }
 
-export async function listMeetings(db: Db, f: MeetingFilter = {}): Promise<MeetingRow[]> {
+export async function listMeetings(db: Db, f: MeetingQuery = {}): Promise<MeetingRow[]> {
   const where: string[] = [];
   const params: unknown[] = [];
   if (f.clientId) {
@@ -272,12 +286,13 @@ export interface FollowUpRow {
   company: string | null;
   email: string | null;
   phone: string | null;
+  prospect_id: string;
 }
 
 export async function listFollowUps(db: Db, clientId: string, kind: "callback" | "email_request"): Promise<FollowUpRow[]> {
   const { results } = await db
     .prepare(
-      `SELECT f.id, f.kind, f.due_date, f.reason, f.created_at, p.first_name, p.last_name, p.company, p.email, p.phone
+      `SELECT f.id, f.kind, f.due_date, f.reason, f.created_at, p.first_name, p.last_name, p.company, p.email, p.phone, f.prospect_id
          FROM follow_ups f JOIN prospects p ON p.id = f.prospect_id
         WHERE f.client_id = ? AND f.kind = ?
         ORDER BY ${kind === "callback" ? "coalesce(f.due_date, '9999') ASC" : "f.created_at DESC"} LIMIT 2000`,
@@ -356,12 +371,14 @@ async function listInterested(db: Db): Promise<TriageRow[]> {
 export async function confirmMeeting(
   db: Db,
   setterUserId: string,
-  input: { prospectId: string; date: string; time: string; timezone: string },
+  input: { prospectId: string; date: string; time: string; timezone?: string; note?: string },
 ): Promise<string> {
-  if (!isValidTimezone(input.timezone)) throw new MeetingError("Fuseau horaire invalide.");
+  // Meetings are booked in Brussels time (the time zone field was removed from the form, Guillaume 24/12/2026).
+  const timezone = input.timezone || TZ;
+  if (!isValidTimezone(timezone)) throw new MeetingError("Fuseau horaire invalide.");
   let meetingAt: string;
   try {
-    meetingAt = zonedToUtc(input.date, input.time, input.timezone);
+    meetingAt = zonedToUtc(input.date, input.time, timezone);
   } catch {
     throw new MeetingError("Indique la date et l'heure du rendez-vous.");
   }
@@ -382,10 +399,10 @@ export async function confirmMeeting(
   const id = crypto.randomUUID();
   const res = await db
     .prepare(
-      `INSERT OR IGNORE INTO meetings (id, client_id, prospect_id, setter_user_id, source, call_at, meeting_at, timezone, call_summary, recording_url)
-       VALUES (?, ?, ?, ?, 'manual', ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO meetings (id, client_id, prospect_id, setter_user_id, source, call_at, meeting_at, timezone, call_summary, recording_url, setter_note)
+       VALUES (?, ?, ?, ?, 'manual', ?, ?, ?, ?, ?, ?)`,
     )
-    .bind(id, p.client_id, p.id, setterUserId, call?.called_at ?? nowIso(), meetingAt, input.timezone, call?.summary ?? null, call?.recording_url ?? null)
+    .bind(id, p.client_id, p.id, setterUserId, call?.called_at ?? nowIso(), meetingAt, timezone, call?.summary ?? null, call?.recording_url ?? null, input.note?.trim().slice(0, 1000) || null)
     .run();
   if (!res.meta.changes) throw new MeetingError("Ce rendez-vous est déjà enregistré.");
   return id;
@@ -465,7 +482,82 @@ export async function updateMeetingSchedule(
   } catch {
     throw new MeetingError("Indique la nouvelle date et l'heure.");
   }
-  await db.prepare("UPDATE meetings SET status = 'moved', meeting_at = ?, updated_at = ? WHERE id = ?").bind(at, nowIso(), meetingId).run();
+  // A new date needs a new confirmation call.
+  await db.prepare("UPDATE meetings SET status = 'moved', meeting_at = ?, confirmation = NULL, confirmation_at = NULL, updated_at = ? WHERE id = ?").bind(at, nowIso(), meetingId).run();
+}
+
+/**
+ * A setter corrects one of their own meetings: a wrong date or time ("fix", the status stays), a meeting moved by the
+ * prospect, or a cancellation. Never the client's verdict, and not once the client has given it (an admin can still
+ * correct then). Proposed to Guillaume on 24/12/2026.
+ */
+export async function correctOwnMeeting(
+  db: Db,
+  setterUserId: string,
+  meetingId: string,
+  input: { action: string; date?: string; time?: string },
+): Promise<void> {
+  const m = await db
+    .prepare("SELECT timezone, qualification, attendance FROM meetings WHERE id = ? AND setter_user_id = ?")
+    .bind(meetingId, setterUserId)
+    .first<{ timezone: string; qualification: string | null; attendance: string | null }>();
+  if (!m) throw new MeetingError("Rendez-vous introuvable.");
+  if (m.qualification || m.attendance) throw new MeetingError("Le client a déjà donné son avis sur ce rendez-vous : demande à un admin de le corriger.");
+  if (input.action === "cancelled" || input.action === "active" || input.action === "moved") {
+    return updateMeetingSchedule(db, meetingId, { status: input.action, date: input.date, time: input.time });
+  }
+  if (input.action !== "fix") throw new MeetingError("Action invalide.");
+  let at: string;
+  try {
+    at = zonedToUtc(input.date ?? "", input.time ?? "", m.timezone);
+  } catch {
+    throw new MeetingError("Indique la date et l'heure du rendez-vous.");
+  }
+  try {
+    await db.prepare("UPDATE meetings SET meeting_at = ?, confirmation = NULL, confirmation_at = NULL, updated_at = ? WHERE id = ?").bind(at, nowIso(), meetingId).run();
+  } catch {
+    throw new MeetingError("Ce prospect a déjà un rendez-vous à cette date et cette heure.");
+  }
+}
+
+/** Result of the confirmation call the day before a meeting ("" clears it). Setters and admins, any client. */
+export async function setConfirmation(db: Db, meetingId: string, value: string): Promise<void> {
+  const v = value in CONFIRMATIONS ? value : null;
+  if (value && !v) throw new MeetingError("Résultat invalide.");
+  const res = await db
+    .prepare("UPDATE meetings SET confirmation = ?, confirmation_at = ?, updated_at = ? WHERE id = ? AND status <> 'cancelled'")
+    .bind(v, v ? nowIso() : null, nowIso(), meetingId)
+    .run();
+  if (!res.meta.changes) throw new MeetingError("Rendez-vous introuvable ou annulé.");
+}
+
+export interface CallbackRow {
+  id: string;
+  due_date: string | null;
+  reason: string | null;
+  client_name: string;
+  first_name: string | null;
+  last_name: string | null;
+  company: string | null;
+  email: string | null;
+  phone: string | null;
+}
+
+/** « Mes rappels »: the open Flunter callbacks assigned to this setter (their Flunter user), soonest first. */
+export async function listSetterCallbacks(db: Db, setterUserId: string): Promise<CallbackRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT f.id, f.due_date, f.reason, c.name AS client_name, p.first_name, p.last_name, p.company, p.email, p.phone
+         FROM follow_ups f
+         JOIN setters s ON s.flunter_user_id = f.flunter_user_id AND s.user_id = ?
+         JOIN prospects p ON p.id = f.prospect_id
+         JOIN clients c ON c.id = f.client_id AND c.status = 'active'
+        WHERE f.kind = 'callback' AND f.source = 'flunter'
+        ORDER BY coalesce(f.due_date, '9999') ASC LIMIT 500`,
+    )
+    .bind(setterUserId)
+    .all<CallbackRow>();
+  return results;
 }
 
 // ---------------------------------------------------------------------------------------------

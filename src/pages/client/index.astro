@@ -16,15 +16,21 @@ if (!client) return new Response("Cet espace client n'est plus actif. Contacte R
 
 const month = currentMonth();
 const range = monthRange(month);
-const [steps, phone, verdicts, email, upcoming, toQualify, targets] = await Promise.all([
+// "Since the start of the mission": every meeting booked, whatever the month.
+const ALL_TIME = { from: "2000-01-01T00:00:00.000Z", to: "2100-01-01T00:00:00.000Z" };
+const [steps, phone, verdicts, email, upcoming, toQualify, targets, allTime] = await Promise.all([
   scope.missionSteps(),
   scope.phoneTotals(range),
   scope.meetingVerdicts(range),
   scope.emailTotals(range),
-  scope.meetings({ when: "upcoming", limit: 5 }),
+  scope.meetings({ when: "upcoming", limit: 200 }),
   scope.awaitingFeedback(),
   scope.campaignTargets(),
+  scope.phoneTotals(ALL_TIME),
 ]);
+const next = upcoming[0];
+const following = upcoming.slice(1, 6);
+const upcomingCount = upcoming.length;
 const currentIndex = steps.findIndex((s) => !s.done_at);
 
 const doneCount = steps.filter((s) => s.done_at).length;
@@ -35,7 +41,13 @@ const sections = [
     tiles: [
       { label: "Appels", value: phone.calls, tone: "", hint: "", href: `/client/resultats?mois=${month}` },
       { label: "Décrochés", value: phone.answered, tone: "", hint: `${pct(phone.answered, phone.calls)} des appels`, href: `/client/resultats?mois=${month}` },
-      { label: "Rendez-vous pris", value: phone.meetings, tone: "dark", hint: `${pct(phone.meetings, phone.answered)} des décrochés`, href: `/client/rendez-vous?vue=tous&pris=${month}` },
+      {
+        label: "Rendez-vous pris",
+        value: phone.meetings,
+        tone: "dark",
+        hint: `${pct(phone.meetings, phone.answered)} des décrochés`,
+        href: `/client/rendez-vous?vue=tous&pris=${month}`,
+      },
       { label: "Demandes de mail", value: phone.emailRequests, tone: "", hint: "", href: "/client/demandes-de-mail" },
     ],
   },
@@ -104,6 +116,47 @@ const sections = [
   }
 
   {
+    next && (
+      <div class="card next-meeting">
+        <div class="spread">
+          <div>
+            <div class="muted" style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em">Prochain rendez-vous</div>
+            <div class="when">{frDateTime(next.meeting_at, next.timezone)}</div>
+            <div style="margin-top:2px">
+              <strong>{prospectName(next)}</strong>
+              {next.company && <span class="muted"> · {next.company}</span>}
+              {next.status === "moved" && <span class="badge warn" style="margin-left:6px">Déplacé</span>}
+            </div>
+          </div>
+          <a class="btn small" href={`/client/rendez-vous/${next.id}`}>Voir le rendez-vous</a>
+        </div>
+        <p class="note-line">
+          <strong>Résumé de l'appel : </strong>
+          {next.call_summary ?? next.setter_note ?? <span class="muted">pas de résumé pour cet appel.</span>}
+        </p>
+        {next.call_summary && next.setter_note && (
+          <p class="note-line">
+            <strong>Note du commercial : </strong>
+            {next.setter_note}
+          </p>
+        )}
+      </div>
+    )
+  }
+
+  <div class="tiles" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+    <a class="tile link dark" href="/client/rendez-vous?vue=tous" title="Voir le détail">
+      <div class="label">Rendez-vous pris depuis le début de la mission</div>
+      <div class="value">{fmtInt(allTime.meetings)}</div>
+      <div class="hint">hors rendez-vous annulés</div>
+    </a>
+    <a class="tile link" href="/client/rendez-vous?vue=a-venir" title="Voir le détail">
+      <div class="label">Rendez-vous à venir</div>
+      <div class="value">{fmtInt(upcomingCount)}</div>
+    </a>
+  </div>
+
+  {
     toQualify > 0 && (
       <div class="flash ok spread">
         <span>
@@ -140,21 +193,15 @@ const sections = [
       <>
         <h2>Cibles <span class="muted" style="font-weight:500">· toutes les campagnes e-mail, depuis le début de la mission</span></h2>
         <div class="table-wrap">
-          <table>
+          <table class="cards">
             <thead>
               <tr>
                 <th>Cible</th>
-                <th>Statut</th>
-                <th>Leads</th>
                 <th>Contactés</th>
                 <th>E-mails envoyés</th>
                 <th>Ouverts</th>
-                <th>Interactions</th>
                 <th>Réponses</th>
                 <th>Intéressés</th>
-                <th>Pas intéressés</th>
-                <th>Désinscrits</th>
-                <th>Rebonds</th>
               </tr>
             </thead>
             <tbody>
@@ -162,32 +209,29 @@ const sections = [
                 const st = CAMPAIGN_STATUS[t.status ?? ""] ?? { text: t.status ?? "—", badge: "" };
                 return (
                   <tr>
-                    <td>
-                      <a href={`/client/prospects?campagne=${encodeURIComponent(t.id)}`}>{t.name}</a>
+                    <td data-label="Cible">
+                      <span>
+                        <a href={`/client/prospects?campagne=${encodeURIComponent(t.id)}`}>{t.name}</a>{" "}
+                        <span class={`badge ${st.badge}`}>{st.text}</span>
+                      </span>
                     </td>
-                    <td>
-                      <span class={`badge ${st.badge}`}>{st.text}</span>
+                    <td data-label="Contactés">{fmtInt(t.contacted)}</td>
+                    <td data-label="E-mails envoyés">{fmtInt(t.sent)}</td>
+                    <td data-label="Ouverts">
+                      <span>
+                        {fmtInt(t.opened)} <span class="muted">{pct1(t.opened, t.leads)}</span>
+                      </span>
                     </td>
-                    <td>{fmtInt(t.leads)}</td>
-                    <td>
-                      {fmtInt(t.contacted)} <span class="muted">{pct1(t.contacted, t.leads)}</span>
+                    <td data-label="Réponses">
+                      <span>
+                        {fmtInt(t.replied)} <span class="muted">{pct1(t.replied, t.leads)}</span>
+                      </span>
                     </td>
-                    <td>{fmtInt(t.sent)}</td>
-                    <td>
-                      {fmtInt(t.opened)} <span class="muted">{pct1(t.opened, t.leads)}</span>
+                    <td data-label="Intéressés">
+                      <span>
+                        <strong>{fmtInt(t.interested)}</strong> <span class="muted">{pct1(t.interested, t.leads)}</span>
+                      </span>
                     </td>
-                    <td>
-                      {fmtInt(t.interacted)} <span class="muted">{pct1(t.interacted, t.leads)}</span>
-                    </td>
-                    <td>
-                      {fmtInt(t.replied)} <span class="muted">{pct1(t.replied, t.leads)}</span>
-                    </td>
-                    <td>
-                      <strong>{fmtInt(t.interested)}</strong> <span class="muted">{pct1(t.interested, t.leads)}</span>
-                    </td>
-                    <td>{fmtInt(t.notInterested)}</td>
-                    <td>{fmtInt(t.unsubscribed)}</td>
-                    <td>{fmtInt(t.bounced)}</td>
                   </tr>
                 );
               })}
@@ -199,13 +243,13 @@ const sections = [
   }
 
   <div class="spread">
-    <h2>Prochains rendez-vous</h2>
+    <h2>Rendez-vous suivants</h2>
     <a href="/client/rendez-vous">Tous les rendez-vous →</a>
   </div>
   {
-    upcoming.length ? (
+    following.length ? (
       <div class="table-wrap">
-        <table>
+        <table class="cards">
           <thead>
             <tr>
               <th>Date</th>
@@ -215,14 +259,16 @@ const sections = [
             </tr>
           </thead>
           <tbody>
-            {upcoming.map((m) => (
+            {following.map((m) => (
               <tr>
-                <td style="white-space:nowrap">
-                  <strong>{frDateTime(m.meeting_at, m.timezone)}</strong>
-                  {m.status === "moved" && <span class="badge warn" style="margin-left:6px">Déplacé</span>}
+                <td data-label="Date" style="white-space:nowrap">
+                  <span>
+                    <strong>{frDateTime(m.meeting_at, m.timezone)}</strong>
+                    {m.status === "moved" && <span class="badge warn" style="margin-left:6px">Déplacé</span>}
+                  </span>
                 </td>
-                <td>{prospectName(m)}</td>
-                <td>{m.company ?? "—"}</td>
+                <td data-label="Contact">{prospectName(m)}</td>
+                <td data-label="Entreprise">{m.company ?? "—"}</td>
                 <td style="text-align:right">
                   <a href={`/client/rendez-vous/${m.id}`}>Voir</a>
                 </td>
@@ -232,7 +278,7 @@ const sections = [
         </table>
       </div>
     ) : (
-      <div class="card muted">Aucun rendez-vous à venir pour le moment.</div>
+      <div class="card muted">{next ? "Pas d'autre rendez-vous à venir pour le moment." : "Aucun rendez-vous à venir pour le moment."}</div>
     )
   }
 </AppLayout>

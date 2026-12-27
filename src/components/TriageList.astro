@@ -1,10 +1,11 @@
 ---
 // "À traiter": Lemlist leads marked interested and Flunter calls with a success outcome. A setter confirms
-// a real booking (date, time, time zone) or removes the lead. The client always comes from the lead, never from the form.
+// a real booking (date, time, optional note for the client) or removes the lead. The client always comes from the lead, never from the form.
+// Filters (client, campaign, origin, date) and the lead's history (?historique=<prospect>) are in the URL, so they survive a form post.
 import { env } from "cloudflare:workers";
-import { confirmMeeting, dismissProspect, listToTriage, MeetingError, prospectName } from "../lib/meetings.ts";
+import { confirmMeeting, dismissProspect, listToTriage, MeetingError, prospectHistory, prospectName } from "../lib/meetings.ts";
 import { field, frDate } from "../lib/http.ts";
-import { frDateTime, MEETING_TIMEZONES, addDays, localDate } from "../lib/time.ts";
+import { frDateTime, addDays, customRange, localDate } from "../lib/time.ts";
 
 const user = Astro.locals.user!;
 // An admin confirms on behalf of a setter (the meeting counts for that setter); a setter for themself.
@@ -24,7 +25,7 @@ if (Astro.request.method === "POST") {
     if (action === "confirm") {
       const setterId = isAdmin ? setters.find((x) => x.id === field(form, "setter"))?.id : user.id;
       if (!setterId) throw new MeetingError("Choisis le commercial qui a pris le rendez-vous.");
-      await confirmMeeting(env.DB, setterId, { prospectId, date: field(form, "date"), time: field(form, "time"), timezone: field(form, "tz") });
+      await confirmMeeting(env.DB, setterId, { prospectId, date: field(form, "date"), time: field(form, "time"), note: field(form, "note") });
       ok = `Rendez-vous enregistré pour ${lead.client_name} avec ${prospectName(lead)}.`;
     } else if (action === "dismiss") {
       await dismissProspect(env.DB, prospectId);
@@ -35,9 +36,80 @@ if (Astro.request.method === "POST") {
     error = e.message;
   }
 }
-const leads = await listToTriage(env.DB);
+const all = await listToTriage(env.DB);
 const tomorrow = addDays(localDate(new Date()), 1);
+
+// Filters: every value is checked against what the list really contains.
+const sp = Astro.url.searchParams;
+const uniq = (xs: (string | null)[]) => [...new Set(xs.filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b, "fr"));
+const clientNames = uniq(all.map((l) => l.client_name));
+const campaigns = uniq(all.map((l) => l.campaign));
+const f = {
+  client: clientNames.includes(sp.get("client") ?? "") ? sp.get("client")! : "",
+  campaign: campaigns.includes(sp.get("campagne") ?? "") ? sp.get("campagne")! : "",
+  origin: sp.get("origine") === "lemlist" || sp.get("origine") === "flunter" ? sp.get("origine")! : "",
+  range: customRange(sp.get("du") || sp.get("au"), sp.get("au") || sp.get("du")),
+};
+const leads = all.filter(
+  (l) =>
+    (!f.client || l.client_name === f.client) &&
+    (!f.campaign || l.campaign === f.campaign) &&
+    (!f.origin || l.origin === f.origin) &&
+    (!f.range || (l.interested_at >= f.range.from && l.interested_at < f.range.to)),
+);
+const filtered = !!(f.client || f.campaign || f.origin || f.range);
+// History of one lead, opened from its row (a link: works with a tap on a phone).
+const openId = sp.get("historique") ?? "";
+const openLead = all.find((l) => l.prospect_id === openId);
+const history = openLead ? await prospectHistory(env.DB, openLead.client_id, openLead.prospect_id) : [];
+const withParam = (k: string, v: string) => {
+  const q = new URLSearchParams(sp);
+  if (v) q.set(k, v);
+  else q.delete(k);
+  const str = q.toString();
+  return str ? `?${str}` : "?";
+};
 ---
+
+<div class="toolbar card" style="padding:14px 16px">
+  <form method="get">
+    <div>
+      <label for="f-client">Client</label>
+      <select id="f-client" name="client">
+        <option value="">Tous les clients</option>
+        {clientNames.map((c) => <option value={c} selected={c === f.client}>{c}</option>)}
+      </select>
+    </div>
+    <div>
+      <label for="f-campagne">Campagne</label>
+      <select id="f-campagne" name="campagne">
+        <option value="">Toutes les campagnes</option>
+        {campaigns.map((c) => <option value={c} selected={c === f.campaign}>{c}</option>)}
+      </select>
+    </div>
+    <div>
+      <label for="f-origine">Origine</label>
+      <select id="f-origine" name="origine">
+        <option value="">Toutes</option>
+        <option value="lemlist" selected={f.origin === "lemlist"}>E-mail (Lemlist)</option>
+        <option value="flunter" selected={f.origin === "flunter"}>Appel (Flunter)</option>
+      </select>
+    </div>
+    <div>
+      <label for="f-du">Signalé du</label>
+      <input id="f-du" name="du" type="date" value={f.range?.fromDate ?? ""} />
+    </div>
+    <div>
+      <label for="f-au">au</label>
+      <input id="f-au" name="au" type="date" value={f.range?.toDate ?? ""} />
+    </div>
+    <button class="btn" type="submit">Filtrer</button>
+    {filtered && <a class="btn secondary" href="?">Tout afficher</a>}
+  </form>
+</div>
+<p class="muted" style="font-size:13px;margin-top:-8px">
+  {leads.length} lead{leads.length > 1 ? "s" : ""}{filtered && <> sur {all.length}</>}
+</p>
 
 {error && <div class="flash error">{error}</div>}
 {ok && <div class="flash ok">{ok}</div>}
@@ -71,6 +143,28 @@ const tomorrow = addDays(localDate(new Date()), 1);
               <td>
                 {l.origin === "flunter" ? `Appel : ${l.outcome ?? "succès"}` : "E-mail : intéressé"}
                 {l.campaign && <div class="muted" style="font-size:12.5px">{l.campaign}</div>}
+                <div style="font-size:12.5px;margin-top:3px">
+                  {l.prospect_id === openId ? (
+                    <a href={withParam("historique", "")}>Masquer l'historique</a>
+                  ) : (
+                    <a href={`${withParam("historique", l.prospect_id)}#h-${l.prospect_id}`}>Voir l'historique</a>
+                  )}
+                </div>
+                {l.prospect_id === openId && (
+                  <ul class="history compact" id={`h-${l.prospect_id}`}>
+                    {history.slice(0, 30).map((h) => (
+                      <li>
+                        <span class="when">{frDateTime(h.at)}</span>
+                        <span class={`dot ${h.kind}`} />
+                        <span>
+                          {h.label}
+                          {h.detail && <span class="detail"> · {h.detail}</span>}
+                        </span>
+                      </li>
+                    ))}
+                    {history.length === 0 && <li class="muted">Rien à afficher pour l'instant.</li>}
+                  </ul>
+                )}
               </td>
               <td>
                 <details>
@@ -97,14 +191,12 @@ const tomorrow = addDays(localDate(new Date()), 1);
                         </select>
                       </>
                     )}
-                    <label>Fuseau horaire</label>
-                    <select name="tz">
-                      {MEETING_TIMEZONES.map((tz) => <option value={tz}>{tz.replace("_", " ")}</option>)}
-                    </select>
+                    <label>Note pour le client (facultatif)</label>
+                    <input name="note" maxlength="1000" placeholder="Ex. : veut parler du budget 2027" />
                     <button class="btn small" type="submit">Confirmer pour {l.client_name}</button>
                   </form>
                 </details>
-                <form method="post" class="inline">
+                <form method="post" class="inline" onsubmit="return confirm('Es-tu sûr de vouloir retirer ce lead ?')">
                   <input type="hidden" name="action" value="dismiss" />
                   <input type="hidden" name="prospect" value={l.prospect_id} />
                   <button class="btn small secondary" type="submit" style="margin-top:6px">Retirer (pas de RDV)</button>
@@ -116,7 +208,7 @@ const tomorrow = addDays(localDate(new Date()), 1);
       </table>
     </div>
   ) : (
-    <div class="card muted">Rien à traiter : aucun lead intéressé ni appel réussi en attente.</div>
+    <div class="card muted">{filtered ? "Aucun lead ne correspond à ces filtres." : "Rien à traiter : aucun lead intéressé ni appel réussi en attente."}</div>
   )
 }
-<p class="muted" style="font-size:13px">Confirme ici uniquement un rendez-vous réellement pris dans l'agenda du client. Un lead « intéressé » ou un appel réussi n'est pas encore un rendez-vous : Flunter ne donne pas la date, c'est toi qui l'indiques.</p>
+<p class="muted" style="font-size:13px">Confirme ici uniquement un rendez-vous réellement pris dans l'agenda du client. Un lead « intéressé » ou un appel réussi n'est pas encore un rendez-vous : Flunter ne donne pas la date, c'est toi qui l'indiques (heure de Bruxelles). Le résumé de l'appel vient de Flunter tout seul ; la note est pour le client, quand il n'y a pas de résumé ou pour ajouter une précision.</p>

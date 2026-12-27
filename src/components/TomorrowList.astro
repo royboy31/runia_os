@@ -1,19 +1,37 @@
 ---
-// Tomorrow's meetings (Brussels time), all clients: setters call each prospect the day before.
+// Tomorrow's meetings (Brussels time), all clients: setters call each prospect the day before and record
+// the result of that confirmation call (Confirmé, Pas joint, À déplacer). Setters and admins only.
 import { env } from "cloudflare:workers";
-import { listMeetings, prospectName } from "../lib/meetings.ts";
+import { CONFIRMATIONS, listMeetings, MeetingError, prospectName, setConfirmation, type Confirmation } from "../lib/meetings.ts";
 import { frTime, tomorrowRange } from "../lib/time.ts";
-import { frDate } from "../lib/http.ts";
+import { field, frDate } from "../lib/http.ts";
 
+let error = "";
+let ok = "";
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  try {
+    await setConfirmation(env.DB, field(form, "meeting"), field(form, "confirmation"));
+    ok = "Résultat de l'appel de confirmation enregistré.";
+  } catch (e) {
+    if (!(e instanceof MeetingError)) throw e;
+    error = e.message;
+  }
+}
 const range = tomorrowRange();
 const meetings = (await listMeetings(env.DB, { range, when: "all" })).filter((m) => m.status !== "cancelled").reverse();
 ---
 
-<p class="sub" style="margin-top:-12px"><strong>{frDate(range.date)}</strong> · {meetings.length} rendez-vous</p>
+{error && <div class="flash error">{error}</div>}
+{ok && <div class="flash ok">{ok}</div>}
+<p class="sub" style="margin-top:-12px">
+  <strong>{frDate(range.date)}</strong> · {meetings.length} rendez-vous
+  {meetings.length > 0 && <> · {meetings.filter((m) => m.confirmation).length} appel{meetings.filter((m) => m.confirmation).length > 1 ? "s" : ""} de confirmation fait{meetings.filter((m) => m.confirmation).length > 1 ? "s" : ""}</>}
+</p>
 {
   meetings.length ? (
     <div class="table-wrap">
-      <table>
+      <table class="cards">
         <thead>
           <tr>
             <th>Heure</th>
@@ -21,23 +39,49 @@ const meetings = (await listMeetings(env.DB, { range, when: "all" })).filter((m)
             <th>Contact</th>
             <th>Téléphone</th>
             <th>Pris par</th>
+            <th>Appel de confirmation</th>
           </tr>
         </thead>
         <tbody>
           {meetings.map((m) => (
             <tr>
-              <td style="white-space:nowrap">
-                <strong>{frTime(m.meeting_at, m.timezone)}</strong>
-                {m.timezone !== "Europe/Brussels" && <span class="muted"> ({m.timezone})</span>}
-                {m.status === "moved" && <span class="badge warn" style="margin-left:6px">Déplacé</span>}
+              <td style="white-space:nowrap" data-label="Heure">
+                <span>
+                  <strong>{frTime(m.meeting_at, m.timezone)}</strong>
+                  {m.timezone !== "Europe/Brussels" && <span class="muted"> ({m.timezone})</span>}
+                  {m.status === "moved" && <span class="badge warn" style="margin-left:6px">Déplacé</span>}
+                </span>
               </td>
-              <td>{m.client_name}</td>
-              <td>
-                {prospectName(m)}
-                {m.company && <span class="muted"> · {m.company}</span>}
+              <td data-label="Client">{m.client_name}</td>
+              <td data-label="Contact">
+                <span>
+                  {prospectName(m)}
+                  {m.company && <span class="muted"> · {m.company}</span>}
+                </span>
               </td>
-              <td style="white-space:nowrap">{m.phone ? <a href={`tel:${m.phone.replace(/\s/g, "")}`}>{m.phone}</a> : "—"}</td>
-              <td>{m.setter_name ?? "—"}</td>
+              <td style="white-space:nowrap" data-label="Téléphone">{m.phone ? <a href={`tel:${m.phone.replace(/\s/g, "")}`}>{m.phone}</a> : "—"}</td>
+              <td data-label="Pris par">{m.setter_name ?? "—"}</td>
+              <td class="full" style="min-width:250px">
+                {m.confirmation && (
+                  <div style="margin-bottom:6px">
+                    <span class={`badge ${CONFIRMATIONS[m.confirmation].badge}`}>{CONFIRMATIONS[m.confirmation].text}</span>
+                    <span class="muted" style="font-size:12.5px"> · {frTime(m.confirmation_at!)}</span>
+                  </div>
+                )}
+                <form method="post" style="display:flex;gap:6px;flex-wrap:wrap">
+                  <input type="hidden" name="meeting" value={m.id} />
+                  {(Object.keys(CONFIRMATIONS) as Confirmation[]).map((c) => (
+                    <button class={`btn small ${m.confirmation === c ? "" : "secondary"}`} type="submit" name="confirmation" value={c} style="width:auto">
+                      {CONFIRMATIONS[c].text}
+                    </button>
+                  ))}
+                  {m.confirmation && (
+                    <button class="btn small secondary" type="submit" name="confirmation" value="" title="Effacer le résultat" style="width:auto">
+                      Effacer
+                    </button>
+                  )}
+                </form>
+              </td>
             </tr>
           ))}
         </tbody>
