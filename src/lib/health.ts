@@ -143,6 +143,11 @@ export function healthAlertMail(check: DailyCheck, appUrl: string): Mail {
  * The daily job: check once per day, and email the active admins when something automatic is broken
  * and email is configured. Without email the result still shows on the Santé page.
  */
+/** The daily check waits for the morning in Brussels (07:00). Without this it would run at midnight, when the
+ *  Brussels day starts, and an alert email would arrive in the night. */
+export const isDailyCheckHour = (now: Date) =>
+  Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Brussels", hour: "2-digit", hourCycle: "h23" }).format(now)) >= 7;
+
 export async function dailyHealth(db: Db, cfg: MailConfig | null, appUrl: string, now: Date = new Date(), send: typeof sendMail = sendMail): Promise<DailyCheck | null> {
   const check = await runDailyCheck(db, now);
   if (!check || check.level !== "danger" || !cfg) return check;

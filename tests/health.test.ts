@@ -31,7 +31,7 @@ test("health report counts", async () => {
 });
 
 // ---- Daily check ----
-import { dailyHealth, findProblems, recentChecks, runDailyCheck } from "../src/lib/health.ts";
+import { dailyHealth, findProblems, isDailyCheckHour, recentChecks, runDailyCheck } from "../src/lib/health.ts";
 import { MailError, type MailConfig } from "../src/lib/mail.ts";
 
 const cfg: MailConfig = { apiKey: "k", from: "no-reply@example.test", fromName: "Runia" };
@@ -97,4 +97,14 @@ test("daily check: no email configured or a mail failure still stores the result
   });
   assert.equal(d?.mailed_at, null);
   assert.equal((await recentChecks(db)).length, 2);
+});
+
+test("the daily check waits for 07:00 in Brussels, winter and summer, and never runs at midnight", () => {
+  assert.equal(isDailyCheckHour(new Date("2026-12-27T23:00:00Z")), false, "00:00 in Brussels, a new day but still night");
+  assert.equal(isDailyCheckHour(new Date("2026-12-28T05:30:00Z")), false, "06:30 in winter");
+  assert.equal(isDailyCheckHour(new Date("2026-12-28T06:00:00Z")), true, "07:00 in winter");
+  assert.equal(isDailyCheckHour(new Date("2026-12-28T22:30:00Z")), true, "23:30 the same day");
+  assert.equal(isDailyCheckHour(new Date("2026-07-01T04:30:00Z")), false, "06:30 in summer");
+  assert.equal(isDailyCheckHour(new Date("2026-07-01T05:00:00Z")), true, "07:00 in summer");
+  assert.equal(isDailyCheckHour(new Date("2026-07-01T22:00:00Z")), false, "00:00 in summer");
 });
