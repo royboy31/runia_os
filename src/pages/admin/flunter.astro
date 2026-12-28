@@ -169,7 +169,7 @@ const { results: setters } = await env.DB
         )}
         <h3>Utilisateurs ({overview.users.length})</h3>
         <div class="table-wrap">
-          <table>
+          <table class="cards">
             <thead>
               <tr>
                 <th>Nom</th>
@@ -181,10 +181,10 @@ const { results: setters } = await env.DB
             <tbody>
               {overview.users.map((u) => (
                 <tr>
-                  <td>{u.name}</td>
-                  <td>{u.email}</td>
-                  <td>{u.role}</td>
-                  <td><code>{u.uuid}</code></td>
+                  <td data-label="Nom">{u.name}</td>
+                  <td data-label="Email">{u.email}</td>
+                  <td data-label="Rôle">{u.role}</td>
+                  <td data-label="Identifiant Flunter"><code>{u.uuid}</code></td>
                 </tr>
               ))}
             </tbody>
@@ -225,7 +225,7 @@ const { results: setters } = await env.DB
   {
     workspaces.length ? (
       <div class="table-wrap">
-        <table>
+        <table class="cards">
           <thead>
             <tr>
               <th>Espace de travail</th>
@@ -239,16 +239,16 @@ const { results: setters } = await env.DB
           <tbody>
             {workspaces.map((w) => (
               <tr>
-                <td>
+                <td data-label="Espace de travail" class="stack">
                   <strong>{w.name}</strong>
                   {w.is_default ? <span class="badge" style="margin-left:6px">Par défaut</span> : null}
                   {w.client_id && !w.by_admin && <div class="muted" style="font-size:12.5px">Relié automatiquement (même nom)</div>}
                 </td>
-                <td>{w.calls}</td>
-                <td>{w.waiting}</td>
-                <td style="white-space:nowrap">{w.last_call ? frDateTime(w.last_call) : "—"}</td>
-                <td style="white-space:nowrap">{w.last_run_at ? frDateTime(w.last_run_at) : "Pas encore"}</td>
-                <td>
+                <td data-label="Appels">{w.calls}</td>
+                <td data-label="À attribuer">{w.waiting}</td>
+                <td data-label="Dernier appel" style="white-space:nowrap">{w.last_call ? frDateTime(w.last_call) : "—"}</td>
+                <td data-label="Lu jusqu'au bout" style="white-space:nowrap">{w.last_run_at ? frDateTime(w.last_run_at) : "Pas encore"}</td>
+                <td data-label="Client" class="full">
                   <form method="post" class="inline" style="display:flex;gap:8px;align-items:center">
                     <input type="hidden" name="action" value="workspace" />
                     <input type="hidden" name="workspace" value={w.id} />
@@ -280,7 +280,7 @@ const { results: setters } = await env.DB
   {
     campaigns.length ? (
       <div class="table-wrap">
-        <table>
+        <table class="cards">
           <thead>
             <tr>
               <th>Campagne</th>
@@ -294,12 +294,12 @@ const { results: setters } = await env.DB
           <tbody>
             {campaigns.map((c) => (
               <tr>
-                <td><strong>{c.name}</strong>{c.client_id && !c.by_admin && <div class="muted" style="font-size:12.5px">Reliée automatiquement (même nom)</div>}</td>
-                <td>{c.workspace_name ?? "—"}</td>
-                <td>{c.calls}</td>
-                <td>{c.waiting}</td>
-                <td style="white-space:nowrap">{c.last_call ? frDateTime(c.last_call) : "—"}</td>
-                <td>
+                <td data-label="Campagne" class="stack"><strong>{c.name}</strong>{c.client_id && !c.by_admin && <div class="muted" style="font-size:12.5px">Reliée automatiquement (même nom)</div>}</td>
+                <td data-label="Espace">{c.workspace_name ?? "—"}</td>
+                <td data-label="Appels">{c.calls}</td>
+                <td data-label="À attribuer">{c.waiting}</td>
+                <td data-label="Dernier appel" style="white-space:nowrap">{c.last_call ? frDateTime(c.last_call) : "—"}</td>
+                <td data-label="Client" class="full">
                   <form method="post" class="inline" style="display:flex;gap:8px;align-items:center">
                     <input type="hidden" name="action" value="campaign" />
                     <input type="hidden" name="campaign" value={c.id} />
@@ -329,7 +329,7 @@ const { results: setters } = await env.DB
   {
     setters.length ? (
       <div class="table-wrap">
-        <table>
+        <table class="cards">
           <thead>
             <tr>
               <th>Commercial</th>
@@ -339,12 +339,12 @@ const { results: setters } = await env.DB
           <tbody>
             {setters.map((s) => (
               <tr>
-                <td>
+                <td data-label="Commercial" class="stack">
                   <strong>{s.name}</strong>
                   {!s.active && <span class="badge" style="margin-left:6px">Désactivé</span>}
                   <div class="muted" style="font-size:12.5px">{s.email}</div>
                 </td>
-                <td>
+                <td data-label="Identifiant Flunter" class="full">
                   <form method="post" class="inline" style="display:flex;gap:8px;align-items:center">
                     <input type="hidden" name="action" value="setter" />
                     <input type="hidden" name="user" value={s.id} />

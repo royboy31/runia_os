@@ -86,7 +86,7 @@ const cronLate = !r.counts.last_cron || now - Date.parse(r.counts.last_cron) > 3
 
   <h2>Synchronisation Lemlist</h2>
   <div class="table-wrap">
-    <table>
+    <table class="cards">
       <thead>
         <tr>
           <th>Client</th>
@@ -103,17 +103,17 @@ const cronLate = !r.counts.last_cron || now - Date.parse(r.counts.last_cron) > 3
             const s = syncLevel(c, now);
             return (
               <tr>
-                <td>
+                <td data-label="Client">
                   <a href={`/admin/clients/${c.id}`}>{c.name}</a>
                 </td>
-                <td>
+                <td data-label="État" class="stack">
                   <span class={`badge ${s.level}`}>{s.text}</span>
                   {c.last_error && <div class="muted" style="font-size:12.5px;margin-top:4px">{c.last_error}</div>}
                 </td>
-                <td style="white-space:nowrap">{c.last_run_at ? frDateTime(c.last_run_at) : "—"}</td>
-                <td style="white-space:nowrap">{c.last_ok_at ? frDateTime(c.last_ok_at) : "—"}</td>
-                <td>{fmtInt(c.events)}</td>
-                <td style="white-space:nowrap">{c.latest_event_at ? frDateTime(c.latest_event_at) : "—"}</td>
+                <td data-label="Dernier passage" style="white-space:nowrap">{c.last_run_at ? frDateTime(c.last_run_at) : "—"}</td>
+                <td data-label="Dernière réussite" style="white-space:nowrap">{c.last_ok_at ? frDateTime(c.last_ok_at) : "—"}</td>
+                <td data-label="Activités copiées">{fmtInt(c.events)}</td>
+                <td data-label="Activité la plus récente" style="white-space:nowrap">{c.latest_event_at ? frDateTime(c.latest_event_at) : "—"}</td>
               </tr>
             );
           })

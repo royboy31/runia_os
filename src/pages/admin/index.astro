@@ -47,7 +47,7 @@ const sum = (k: "calls" | "answered" | "talk_s" | "meetings" | "qualified_attend
   {
     active.length ? (
       <div class="table-wrap">
-        <table>
+        <table class="cards">
           <thead>
             <tr>
               <th>Client</th>
@@ -62,18 +62,18 @@ const sum = (k: "calls" | "answered" | "talk_s" | "meetings" | "qualified_attend
           <tbody>
             {active.map((c) => (
               <tr>
-                <td>
+                <td data-label="Client">
                   <a href={`/admin/clients/${c.id}`}>
                     <strong>{c.name}</strong>
                   </a>
                 </td>
-                <td>{c.meetings}</td>
-                <td>
+                <td data-label="RDV du mois">{c.meetings}</td>
+                <td data-label="Facturables">
                   <strong>{c.billable}</strong>
                 </td>
-                <td>{c.no_shows}</td>
-                <td>{c.to_qualify ? <span class="badge warn">{c.to_qualify}</span> : "—"}</td>
-                <td>
+                <td data-label="No-shows">{c.no_shows}</td>
+                <td data-label="Avis attendu">{c.to_qualify ? <span class="badge warn">{c.to_qualify}</span> : "—"}</td>
+                <td data-label="Lemlist">
                   {!c.lemlist_key_last4 ? (
                     <span class="badge warn">Pas de clé</span>
                   ) : c.last_error ? (
@@ -84,7 +84,7 @@ const sum = (k: "calls" | "answered" | "talk_s" | "meetings" | "qualified_attend
                     <span class="badge info">En attente de synchro</span>
                   )}
                 </td>
-                <td>{c.status === "active" ? <span class="badge ok">Actif</span> : <span class="badge">Archivé</span>}</td>
+                <td data-label="Statut">{c.status === "active" ? <span class="badge ok">Actif</span> : <span class="badge">Archivé</span>}</td>
               </tr>
             ))}
           </tbody>
@@ -100,7 +100,7 @@ const sum = (k: "calls" | "answered" | "talk_s" | "meetings" | "qualified_attend
         <summary class="btn secondary">Clients archivés ({archived.length})</summary>
         <p class="sub" style="margin:12px 0">Mission terminée : ils gardent l'accès à leur espace. Leurs prospects ne figurent plus dans « Tous les clients ».</p>
         <div class="table-wrap">
-        <table>
+        <table class="cards">
           <thead>
             <tr>
               <th>Client</th>
@@ -115,18 +115,18 @@ const sum = (k: "calls" | "answered" | "talk_s" | "meetings" | "qualified_attend
           <tbody>
             {archived.map((c) => (
               <tr>
-                <td>
+                <td data-label="Client">
                   <a href={`/admin/clients/${c.id}`}>
                     <strong>{c.name}</strong>
                   </a>
                 </td>
-                <td>{c.meetings}</td>
-                <td>
+                <td data-label="RDV du mois">{c.meetings}</td>
+                <td data-label="Facturables">
                   <strong>{c.billable}</strong>
                 </td>
-                <td>{c.no_shows}</td>
-                <td>{c.to_qualify ? <span class="badge warn">{c.to_qualify}</span> : "—"}</td>
-                <td>
+                <td data-label="No-shows">{c.no_shows}</td>
+                <td data-label="Avis attendu">{c.to_qualify ? <span class="badge warn">{c.to_qualify}</span> : "—"}</td>
+                <td data-label="Lemlist">
                   {!c.lemlist_key_last4 ? (
                     <span class="badge warn">Pas de clé</span>
                   ) : c.last_error ? (
@@ -137,7 +137,7 @@ const sum = (k: "calls" | "answered" | "talk_s" | "meetings" | "qualified_attend
                     <span class="badge info">En attente de synchro</span>
                   )}
                 </td>
-                <td>{c.status === "active" ? <span class="badge ok">Actif</span> : <span class="badge">Archivé</span>}</td>
+                <td data-label="Statut">{c.status === "active" ? <span class="badge ok">Actif</span> : <span class="badge">Archivé</span>}</td>
               </tr>
             ))}
           </tbody>
@@ -175,7 +175,7 @@ const sum = (k: "calls" | "answered" | "talk_s" | "meetings" | "qualified_attend
   {
     setters.length ? (
       <div class="table-wrap">
-        <table>
+        <table class="cards">
           <thead>
             <tr>
               <th>Commercial</th>
@@ -189,34 +189,34 @@ const sum = (k: "calls" | "answered" | "talk_s" | "meetings" | "qualified_attend
           <tbody>
             {setters.map((s) => (
               <tr>
-                <td>
+                <td data-label="Commercial">
                   <strong>{s.name}</strong>
                 </td>
-                <td>{fmtInt(s.calls)}</td>
-                <td>
+                <td data-label="Appels">{fmtInt(s.calls)}</td>
+                <td data-label="Décrochés" class="stack">
                   {fmtInt(s.answered)} <span class="muted">{s.calls ? pct(s.answered, s.calls) : ""}</span>
                 </td>
-                <td class="nowrap">{frDuration(s.talk_s)}</td>
-                <td>
+                <td data-label="Temps d'appel" class="nowrap">{frDuration(s.talk_s)}</td>
+                <td data-label="RDV pris">
                   <strong>{fmtInt(s.meetings)}</strong>
                 </td>
-                <td>{fmtInt(s.qualified_attended)}</td>
+                <td data-label="Qualifiés et honorés">{fmtInt(s.qualified_attended)}</td>
               </tr>
             ))}
             {setters.length > 1 && (
               <tr>
-                <td>
+                <td data-label="Commercial">
                   <strong>Total</strong>
                 </td>
-                <td>{fmtInt(sum("calls"))}</td>
-                <td>
+                <td data-label="Appels">{fmtInt(sum("calls"))}</td>
+                <td data-label="Décrochés" class="stack">
                   {fmtInt(sum("answered"))} <span class="muted">{sum("calls") ? pct(sum("answered"), sum("calls")) : ""}</span>
                 </td>
-                <td class="nowrap">{frDuration(sum("talk_s"))}</td>
-                <td>
+                <td data-label="Temps d'appel" class="nowrap">{frDuration(sum("talk_s"))}</td>
+                <td data-label="RDV pris">
                   <strong>{fmtInt(sum("meetings"))}</strong>
                 </td>
-                <td>{fmtInt(sum("qualified_attended"))}</td>
+                <td data-label="Qualifiés et honorés">{fmtInt(sum("qualified_attended"))}</td>
               </tr>
             )}
           </tbody>

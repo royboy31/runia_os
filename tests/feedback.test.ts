@@ -9,6 +9,8 @@ import { seedDemo } from "../src/lib/demo.ts";
 import {
   confirmMeeting,
   correctOwnMeeting,
+  filterFollowUps,
+  type FollowUpRow,
   listMeetings,
   listSetterCallbacks,
   listToTriage,
@@ -18,6 +20,7 @@ import {
   updateMeetingSchedule,
 } from "../src/lib/meetings.ts";
 import { listProspects, parseSort } from "../src/lib/prospects.ts";
+import { meetingVerdicts, pct } from "../src/lib/reporting.ts";
 import { normalizeTask } from "../src/lib/flunter-sync.ts";
 import { customRange, frPeriod } from "../src/lib/time.ts";
 
@@ -159,4 +162,49 @@ test("prospects: sortable columns, only known columns and directions", async () 
   assert.deepEqual(parseSort(new URLSearchParams("tri=contact&ordre=desc")), { sort: "contact", dir: "desc" });
   assert.deepEqual(parseSort(new URLSearchParams("tri=id; DROP TABLE prospects&ordre=x")), {});
   assert.deepEqual(parseSort(new URLSearchParams("tri=appels&ordre=sideways")), { sort: "appels", dir: "desc" });
+});
+
+test("rates « Honorés » and « No-show » count only the meetings where the client told us who came", async () => {
+  const { db, a } = await setup();
+  const range = { from: "2000-01-01T00:00:00.000Z", to: "2100-01-01T00:00:00.000Z" };
+  const now = new Date("2099-01-01T00:00:00Z");
+  const { results } = await db.prepare("SELECT id FROM meetings WHERE client_id = ? AND status <> 'cancelled' ORDER BY id").bind(a).all<{ id: string }>();
+  assert.ok(results.length >= 5, "the demo data has at least five meetings");
+  await db.prepare("UPDATE meetings SET attendance = NULL WHERE client_id = ?").bind(a).run();
+  const set = (id: string, v: string) => db.prepare("UPDATE meetings SET attendance = ? WHERE id = ?").bind(v, id).run();
+  await set(results[0].id, "attended");
+  await set(results[1].id, "attended");
+  await set(results[2].id, "attended");
+  await set(results[3].id, "no_show");
+  const v = await meetingVerdicts(db, a, range, undefined, now);
+  assert.equal(v.held, results.length);
+  assert.equal(v.attended, 3);
+  assert.equal(v.noShow, 1);
+  // The page divides by attended + noShow: 3 of 4 and 1 of 4, whatever the number of meetings still without an answer.
+  assert.equal(pct(v.attended, v.attended + v.noShow), "75 %");
+  assert.equal(pct(v.noShow, v.attended + v.noShow), "25 %");
+  assert.equal(pct(0, 0), "—", "no answer yet: no rate, not 0 %");
+});
+
+test("follow-up lists: the CSV export gets the same search and date filter as the page", () => {
+  const row = (over: Partial<FollowUpRow>): FollowUpRow => ({
+    id: "f", kind: "callback", due_date: null, reason: null, created_at: "2026-12-10T09:00:00.000Z",
+    first_name: null, last_name: null, company: null, email: null, phone: null, prospect_id: "p", ...over,
+  });
+  const all = [
+    row({ id: "1", first_name: "Élodie", company: "Atelier Nord", due_date: "2026-12-05" }),
+    row({ id: "2", first_name: "Marc", company: "Boulangerie Sud", due_date: "2026-12-20" }),
+    row({ id: "3", first_name: "Zoé", company: "Atelier Est", due_date: null }),
+  ];
+  const ids = (q: string) => filterFollowUps(all, "callback", new URLSearchParams(q)).rows.map((r) => r.id);
+  assert.deepEqual(ids(""), ["1", "2", "3"]);
+  assert.deepEqual(ids("q=atelier"), ["1", "3"]);
+  assert.deepEqual(ids("q=elodie"), ["1"], "accents ignored");
+  assert.deepEqual(ids("du=2026-12-01&au=2026-12-10"), ["1"], "a row without a date is outside any period");
+  assert.deepEqual(ids("q=atelier&du=2026-12-15&au=2026-12-31"), []);
+  const f = filterFollowUps(all, "callback", new URLSearchParams("q= Atelier &du=2026-12-10&au=2026-12-01"));
+  assert.equal(f.query, "q=Atelier&du=2026-12-01&au=2026-12-10", "the export link carries the cleaned filter");
+  assert.equal(filterFollowUps(all, "callback", new URLSearchParams("")).query, "");
+  // « Demandes de mail » filters on the day the request was noted.
+  assert.deepEqual(filterFollowUps(all, "email_request", new URLSearchParams("du=2026-12-10&au=2026-12-10")).rows.length, 3);
 });

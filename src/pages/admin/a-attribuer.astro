@@ -34,7 +34,7 @@ const clients = (await listClients(env.DB)).filter((c) => c.status === "active")
   {
     calls.length ? (
       <div class="table-wrap">
-        <table>
+        <table class="cards">
           <thead>
             <tr>
               <th>Appel</th>
@@ -48,18 +48,18 @@ const clients = (await listClients(env.DB)).filter((c) => c.status === "active")
           <tbody>
             {calls.map((c) => (
               <tr>
-                <td style="white-space:nowrap">{frDateTime(c.called_at)}</td>
-                <td>
+                <td data-label="Appel" style="white-space:nowrap">{frDateTime(c.called_at)}</td>
+                <td data-label="Contact (Flunter)" class="stack">
                   {c.contact_label ?? "—"}
                   {c.contact_email && <div class="muted" style="font-size:12.5px">{c.contact_email}</div>}
                 </td>
-                <td>{c.campaign_label ?? "—"}</td>
-                <td>{c.setter_name ?? "—"}</td>
-                <td>
+                <td data-label="Liste / campagne">{c.campaign_label ?? "—"}</td>
+                <td data-label="Commercial">{c.setter_name ?? "—"}</td>
+                <td data-label="Résultat" class="stack">
                   {c.answered ? `Décroché · ${frDuration(c.duration_s)}` : "Pas de réponse"}
                   {c.outcome && <div class="muted" style="font-size:12.5px">{c.outcome}</div>}
                 </td>
-                <td>
+                <td data-label="Attribuer à" class="full">
                   <form method="post" style="display:flex;gap:6px">
                     <input type="hidden" name="call" value={c.id} />
                     <select name="client" required style="margin:0">

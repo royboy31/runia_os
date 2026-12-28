@@ -115,7 +115,7 @@ setter note on a confirmed meeting (`meetings.setter_note`, shown to the client)
 meetings until the client gives its verdict (`correctOwnMeeting`); confirmation call result on « Rendez-vous de demain » (`meetings.confirmation`,
 setters and admins only, cleared when the meeting moves); « Mes rappels » from the Flunter task's assigned user (`follow_ups.flunter_user_id`,
 filled at the next sync); sortable prospect columns (?tri=&ordre=, `SORT_SQL`); À traiter filters and lead history (?historique=);
-tables marked `.cards` turn into cards on phones (cells need `data-label`; `td.stack` for a cell with several lines, `td.full` for a full-width cell): all client and setter tables, admin tables still scroll.
+tables marked `.cards` turn into cards on phones (cells need `data-label`; `td.stack` for a cell with several lines, `td.full` for a full-width cell): every table of the client, setter and admin spaces. The CSV export of À recontacter / Demandes de mail takes the page's search and date filter (`filterFollowUps` in `meetings.ts`, used by both).
 Daily health check (Roy, 25/12; migration 0019, `health_checks`): `dailyHealth` runs after the first Lemlist cron run from 06:00 UTC, once per Brussels day; history on `/admin/sante`;
 admins get an email only when something automatic is broken (`danger`) and Brevo is on. Waiting items (calls to attribute, late feedback, no Lemlist key) are `warn`, never emailed.
 Still open: the text of the email a lead replied to (no. 16; we store no email content. Lemlist's `/api/activities` has no text; `/api/campaigns/{id}/sequences` gives each step's

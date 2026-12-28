@@ -3,9 +3,8 @@
 import { env } from "cloudflare:workers";
 import { clientScope } from "../lib/client-scope.ts";
 import { frDate } from "../lib/http.ts";
-import { prospectName } from "../lib/meetings.ts";
-import { foldText } from "../lib/prospects.ts";
-import { customRange, localDate } from "../lib/time.ts";
+import { filterFollowUps, prospectName } from "../lib/meetings.ts";
+import { localDate } from "../lib/time.ts";
 
 interface Props {
   kind: "callback" | "email_request";
@@ -14,21 +13,9 @@ const { kind } = Astro.props;
 const scope = clientScope(env.DB, Astro.locals.user);
 const all = await scope.followUps(kind);
 const today = localDate(new Date());
-// Search and date filter: the callback date for « À recontacter », the day it was noted for « Demandes de mail ».
-const sp = Astro.url.searchParams;
-const search = (sp.get("q") ?? "").trim().slice(0, 100);
-const needle = foldText(search);
-const period = customRange(sp.get("du") || sp.get("au"), sp.get("au") || sp.get("du"));
-const dayOf = (r: (typeof all)[number]) => (kind === "callback" ? r.due_date : localDate(r.created_at));
-const rows = all.filter((r) => {
-  const d = dayOf(r);
-  return (
-    (!needle || foldText([r.first_name, r.last_name, r.company, r.email, r.phone, r.reason].filter(Boolean).join(" ")).includes(needle)) &&
-    (!period || (!!d && d >= period.fromDate && d <= period.toDate))
-  );
-});
-const filtered = !!(needle || period);
-const csv = kind === "callback" ? "/client/export/a-recontacter.csv" : "/client/export/demandes-de-mail.csv";
+// Search and date filter; the CSV export gets the same filter, so it holds exactly the rows shown.
+const { rows, search, period, filtered, query } = filterFollowUps(all, kind, Astro.url.searchParams);
+const csv = (kind === "callback" ? "/client/export/a-recontacter.csv" : "/client/export/demandes-de-mail.csv") + (query ? `?${query}` : "");
 ---
 
 <div class="toolbar card" style="padding:14px 16px">
@@ -53,7 +40,7 @@ const csv = kind === "callback" ? "/client/export/a-recontacter.csv" : "/client/
   <span class="muted">
     {rows.length} contact{rows.length > 1 ? "s" : ""}{filtered && <> sur {all.length}</>}
   </span>
-  {all.length > 0 && <a class="btn small secondary" href={csv}>Exporter en CSV{filtered ? " (toute la liste)" : ""}</a>}
+  {rows.length > 0 && <a class="btn small secondary" href={csv}>Exporter en CSV{filtered ? " (liste filtrée)" : ""}</a>}
 </div>
 {
   rows.length ? (

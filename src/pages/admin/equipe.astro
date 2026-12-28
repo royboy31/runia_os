@@ -47,7 +47,7 @@ const staff = await listUsers(env.DB, { staffOnly: true });
   {link && <AccessLinkCard link={link} />}
 
   <div class="table-wrap">
-    <table>
+    <table class="cards">
       <thead>
         <tr>
           <th>Nom</th>
@@ -62,15 +62,15 @@ const staff = await listUsers(env.DB, { staffOnly: true });
         {
           staff.map((u) => (
             <tr>
-              <td>
+              <td data-label="Nom" class="stack">
                 {u.name}
                 {u.id === me.id ? <span class="muted"> (toi)</span> : null}
               </td>
-              <td>{u.email}</td>
-              <td>{u.role === "admin" ? "Administrateur" : "Commercial"}</td>
-              <td>{!u.active ? <span class="badge">Désactivé</span> : u.has_password ? <span class="badge ok">Actif</span> : <span class="badge warn">Invitation envoyée</span>}</td>
-              <td>{frDate(u.last_login_at)}</td>
-              <td style="white-space:nowrap">
+              <td data-label="E-mail">{u.email}</td>
+              <td data-label="Rôle">{u.role === "admin" ? "Administrateur" : "Commercial"}</td>
+              <td data-label="Accès">{!u.active ? <span class="badge">Désactivé</span> : u.has_password ? <span class="badge ok">Actif</span> : <span class="badge warn">Invitation envoyée</span>}</td>
+              <td data-label="Dernière connexion">{frDate(u.last_login_at)}</td>
+              <td class="full" style="white-space:nowrap">
                 {u.active && u.role === "setter" ? (
                   <form method="post" action="/admin/apercu" target="_blank" class="inline">
                     <input type="hidden" name="kind" value="setter" />

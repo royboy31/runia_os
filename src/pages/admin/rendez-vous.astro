@@ -181,7 +181,7 @@ const query = (extra: Record<string, string>) =>
   {
     meetings.length ? (
       <div class="table-wrap">
-        <table>
+        <table class="cards">
           <thead>
             <tr>
               <th>Rendez-vous</th>
@@ -201,7 +201,7 @@ const query = (extra: Record<string, string>) =>
               const a = attendanceLabel(m, now);
               return (
                 <tr>
-                  <td style="white-space:nowrap">
+                  <td data-label="Rendez-vous" class="stack" style="white-space:nowrap">
                     {frDateTime(m.meeting_at, m.timezone)}
                     {m.confirmation && (
                       <div style="margin-top:3px" title="Résultat de l'appel de confirmation de la veille">
@@ -209,29 +209,29 @@ const query = (extra: Record<string, string>) =>
                       </div>
                     )}
                   </td>
-                  <td>
+                  <td data-label="Client">
                     <a href={`/admin/clients/${m.client_id}`}>{m.client_name}</a>
                   </td>
-                  <td>
+                  <td data-label="Contact" class="stack">
                     {prospectName(m)}
                     {m.company && <div class="muted" style="font-size:12.5px">{m.company}</div>}
                   </td>
-                  <td>
+                  <td data-label="Pris par" class="stack">
                     {m.setter_name ?? "—"}
                     {m.added_by_name && <div class="muted" style="font-size:12.5px">Ajouté à la main par {m.added_by_name}</div>}
                   </td>
-                  <td>
+                  <td data-label="Statut">
                     <span class={`badge ${STATUS_BADGE[m.status]}`}>{STATUS_LABEL[m.status]}</span>
                   </td>
-                  <td>
+                  <td data-label="Qualification" class="stack">
                     {m.status === "cancelled" ? "—" : <span class={`badge ${q.badge}`}>{q.text}</span>}
                     {m.qualification_reason && <div class="muted" style="font-size:12.5px;margin-top:3px">{m.qualification_reason}</div>}
                   </td>
-                  <td>
+                  <td data-label="Présence">
                     <span class={`badge ${a.badge}`}>{a.text}</span>
                   </td>
-                  <td>{isBillable(m) ? <span class="badge ok">Oui</span> : <span class="muted">—</span>}</td>
-                  <td style="min-width:150px">
+                  <td data-label="Facturable">{isBillable(m) ? <span class="badge ok">Oui</span> : <span class="muted">—</span>}</td>
+                  <td class="full" style="min-width:150px">
                     <details>
                       <summary class="btn small secondary">Corriger</summary>
                       <form method="post" action={`?${query({})}`} style="margin-top:8px">

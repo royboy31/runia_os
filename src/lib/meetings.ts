@@ -4,7 +4,8 @@
 
 import type { Db } from "./db.ts";
 import { nowIso } from "./db.ts";
-import { isValidTimezone, localDate, TZ, zonedToUtc, type Range } from "./time.ts";
+import { foldText } from "./prospects.ts";
+import { customRange, isValidTimezone, localDate, TZ, zonedToUtc, type Range } from "./time.ts";
 
 export class MeetingError extends Error {}
 
@@ -300,6 +301,26 @@ export async function listFollowUps(db: Db, clientId: string, kind: "callback" |
     .bind(clientId, kind)
     .all<FollowUpRow>();
   return results;
+}
+
+/** Search and date filter of a follow-up list, shared by the page and its CSV export so both show the same rows.
+ *  The date is the callback date for « À recontacter » and the day it was noted for « Demandes de mail ». */
+export function filterFollowUps(all: FollowUpRow[], kind: "callback" | "email_request", sp: URLSearchParams) {
+  const search = (sp.get("q") ?? "").trim().slice(0, 100);
+  const needle = foldText(search);
+  const period = customRange(sp.get("du") || sp.get("au"), sp.get("au") || sp.get("du"));
+  const rows = all.filter((r) => {
+    const d = kind === "callback" ? r.due_date : localDate(r.created_at);
+    return (
+      (!needle || foldText([r.first_name, r.last_name, r.company, r.email, r.phone, r.reason].filter(Boolean).join(" ")).includes(needle)) &&
+      (!period || (!!d && d >= period.fromDate && d <= period.toDate))
+    );
+  });
+  // The same filter as a query string, for the export link.
+  const query = new URLSearchParams();
+  if (search) query.set("q", search);
+  if (period) (query.set("du", period.fromDate), query.set("au", period.toDate));
+  return { rows, search, period, filtered: !!(needle || period), query: query.toString() };
 }
 
 // ---------------------------------------------------------------------------------------------

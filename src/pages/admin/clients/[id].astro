@@ -126,7 +126,7 @@ const users = await listUsers(env.DB, { clientId: id });
   {
     users.length ? (
       <div class="table-wrap">
-        <table>
+        <table class="cards">
           <thead>
             <tr>
               <th>Nom</th>
@@ -139,13 +139,13 @@ const users = await listUsers(env.DB, { clientId: id });
           <tbody>
             {users.map((u) => (
               <tr>
-                <td>{u.name}</td>
-                <td>{u.email}</td>
-                <td>
+                <td data-label="Nom">{u.name}</td>
+                <td data-label="E-mail">{u.email}</td>
+                <td data-label="Accès">
                   {!u.active ? <span class="badge">Désactivé</span> : u.has_password ? <span class="badge ok">Actif</span> : <span class="badge warn">Invitation envoyée</span>}
                 </td>
-                <td>{frDate(u.last_login_at)}</td>
-                <td style="white-space:nowrap">
+                <td data-label="Dernière connexion">{frDate(u.last_login_at)}</td>
+                <td class="full" style="white-space:nowrap">
                   {u.active ? (
                     <form method="post" class="inline">
                       <input type="hidden" name="action" value="link" />
@@ -201,7 +201,7 @@ const users = await listUsers(env.DB, { clientId: id });
     </div>
     <p class="sub" style="margin-bottom:12px">Utile pour un nouveau client : coche les étapes terminées. Masque-la quand le client a déjà plusieurs campagnes.</p>
     <div class="table-wrap">
-      <table>
+      <table class="cards">
         <tbody>
           {
             steps.map((s) => (
@@ -211,7 +211,7 @@ const users = await listUsers(env.DB, { clientId: id });
                   <strong>{s.label}</strong>
                 </td>
                 <td>{s.done_at ? <span class="badge ok">Terminé le {frDate(s.done_at)}</span> : <span class="badge">À venir</span>}</td>
-                <td style="text-align:right">
+                <td class="full" style="text-align:right">
                   <form method="post" class="inline">
                     <input type="hidden" name="action" value="step" />
                     <input type="hidden" name="step" value={s.id} />
