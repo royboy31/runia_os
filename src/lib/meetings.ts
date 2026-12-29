@@ -88,6 +88,7 @@ export const MEETING_FILTERS = {
   honores: "Honorés",
   "no-show": "No-show",
   "sans-avis": "Sans avis",
+  tenus: "Hors annulés",
 } as const;
 export type MeetingFilter = keyof typeof MEETING_FILTERS;
 export const isMeetingFilter = (s: string): s is MeetingFilter => s in MEETING_FILTERS;
@@ -96,17 +97,21 @@ export function filterMeetings<M extends Pick<MeetingRow, "status" | "meeting_at
   rows: M[],
   f: { filter?: MeetingFilter | ""; meetingRange?: Range; bookedRange?: Range },
 ): M[] {
+  // A tile filter or a booking month never shows a cancelled meeting (the tiles do not count them). A meeting month
+  // alone is the list's own month filter: it keeps them, so « décembre » + « Annulés » finds the cancelled ones.
   const test: Record<MeetingFilter, (m: M) => boolean> = {
     qualifies: (m) => m.qualification === "qualified",
     "pas-qualifies": (m) => m.qualification === "not_qualified",
     honores: (m) => m.attendance === "attended",
     "no-show": (m) => m.attendance === "no_show",
     "sans-avis": (m) => !m.qualification || !m.attendance,
+    tenus: () => true,
   };
+  const keepCancelled = !f.filter && !f.bookedRange;
   if (!f.filter && !f.meetingRange && !f.bookedRange) return rows;
   return rows.filter(
     (m) =>
-      m.status !== "cancelled" &&
+      (keepCancelled || m.status !== "cancelled") &&
       (!f.filter || test[f.filter](m)) &&
       (!f.meetingRange || (m.meeting_at >= f.meetingRange.from && m.meeting_at < f.meetingRange.to)) &&
       (!f.bookedRange || (m.booked_at >= f.bookedRange.from && m.booked_at < f.bookedRange.to)),

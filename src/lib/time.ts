@@ -41,6 +41,8 @@ export function zonedToUtc(date: string, time: string, tz: string = TZ): string 
   const t = /^(\d{2}):(\d{2})$/.exec(time);
   if (!d || !t) throw new Error("Date ou heure invalide.");
   const guess = Date.UTC(+d[1], +d[2] - 1, +d[3], +t[1], +t[2]);
+  // A day or an hour that does not exist (31 February, 25:99) would silently roll over to another day: refuse it.
+  if (new Date(guess).toISOString().slice(0, 16) !== `${date}T${time}`) throw new Error("Date ou heure invalide.");
   let utc = guess - tzOffsetMs(guess, tz);
   utc = guess - tzOffsetMs(utc, tz); // second pass handles DST changes
   return new Date(utc).toISOString();

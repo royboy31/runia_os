@@ -22,7 +22,7 @@ import {
 import { listProspects, parseSort } from "../src/lib/prospects.ts";
 import { meetingVerdicts, pct } from "../src/lib/reporting.ts";
 import { normalizeTask } from "../src/lib/flunter-sync.ts";
-import { customRange, frPeriod } from "../src/lib/time.ts";
+import { customRange, frPeriod, zonedToUtc } from "../src/lib/time.ts";
 
 async function setup() {
   const db = createTestDb();
@@ -41,6 +41,9 @@ test("custom period: both days included, Brussels time, bad input refused, wrong
   assert.equal(customRange("2026-12-01", ""), null);
   assert.equal(customRange(null, null), null);
   assert.equal(customRange("2026-02-31", "2026-03-01"), null, "not a real date");
+  assert.throws(() => zonedToUtc("2027-02-31", "15:00"), /invalide/, "31 February is refused, not moved to 3 March");
+  assert.throws(() => zonedToUtc("2027-02-10", "25:99"), /invalide/);
+  assert.equal(zonedToUtc("2028-02-29", "23:59"), "2028-02-29T22:59:00.000Z", "a real leap day passes");
   assert.equal(customRange("01/12/2026", "15/12/2026"), null);
   assert.equal(customRange("2020-01-01", "2026-12-01")!.toDate, "2020-12-31", "cut to 366 days");
   assert.equal(frPeriod("2026-12-01", "2026-12-15"), "du 01/12/2026 au 15/12/2026");
@@ -156,6 +159,15 @@ test("prospects: sortable columns, only known columns and directions", async () 
   for (let i = 1; i < byCompany.length; i++) assert.ok(byCompany[i - 1].toLowerCase() <= byCompany[i].toLowerCase());
   // The same people, whatever the order.
   assert.equal((await listProspects(db, a, { sort: "contact" })).total, (await listProspects(db, a)).total);
+  // Accents: « Élise » and « École » sort with the E, not after the Z.
+  const fr = (x: string, y: string) => x.localeCompare(y, "fr", { sensitivity: "base" });
+  const lastNames = (await names({ sort: "contact", dir: "asc" })).map((r) => r.last_name || r.first_name || "");
+  for (let i = 1; i < lastNames.length; i++) assert.ok(fr(lastNames[i - 1], lastNames[i]) <= 0, `${lastNames[i - 1]} before ${lastNames[i]}`);
+  await db.prepare("UPDATE prospects SET company = 'École du Nord' WHERE id = (SELECT id FROM prospects WHERE client_id = ? ORDER BY id LIMIT 1)").bind(a).run();
+  await db.prepare("UPDATE prospects SET company = 'Fabrique SA' WHERE id = (SELECT id FROM prospects WHERE client_id = ? ORDER BY id LIMIT 1 OFFSET 1)").bind(a).run();
+  const companies = (await names({ sort: "entreprise", dir: "asc" })).map((r) => r.company).filter(Boolean) as string[];
+  assert.ok(companies.indexOf("École du Nord") < companies.indexOf("Fabrique SA"), "É sorts with the E, before F");
+  for (let i = 1; i < companies.length; i++) assert.ok(fr(companies[i - 1], companies[i]) <= 0, `${companies[i - 1]} before ${companies[i]}`);
 
   assert.deepEqual(parseSort(new URLSearchParams("tri=appels")), { sort: "appels", dir: "desc" });
   assert.deepEqual(parseSort(new URLSearchParams("tri=contact")), { sort: "contact", dir: "asc" });

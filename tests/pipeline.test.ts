@@ -241,7 +241,8 @@ test("tile detail filters match how the dashboard tiles count", async () => {
   assert.equal(filterMeetings(rows, { filter: "qualifies" }).length, 2); // never the cancelled one
   assert.equal(filterMeetings(rows, { filter: "no-show", meetingRange: dec }).length, 1);
   assert.equal(filterMeetings(rows, { filter: "sans-avis", meetingRange: dec }).length, 1);
-  assert.equal(filterMeetings(rows, { meetingRange: dec }).length, 3);
+  assert.equal(filterMeetings(rows, { filter: "tenus", meetingRange: dec }).length, 3, "the tile « Rendez-vous passés »: no cancelled meeting");
+  assert.equal(filterMeetings(rows, { meetingRange: dec }).filter((m) => m.status === "cancelled").length, 1, "the month filter alone keeps the cancelled meeting");
   assert.equal(filterMeetings(rows, { bookedRange: monthRange("2026-11") }).length, 1);
   assert.equal(filterMeetings(rows, {}).length, 5); // no filter: everything, as before
   assert.ok(isMeetingFilter("honores") && !isMeetingFilter("x"));

@@ -121,15 +121,16 @@ export interface ProspectQuery {
 }
 
 // Sortable columns: fixed SQL per key (never text from the URL). {d} = ASC or DESC.
+// Sorting uses foldSql too: SQLite alone sorts « É » after « Z ».
 const SORT_SQL = {
-  contact: "coalesce(nullif(last_name, ''), first_name, email) COLLATE NOCASE {d}, first_name COLLATE NOCASE {d}",
-  entreprise: "company IS NULL, company COLLATE NOCASE {d}",
+  contact: `${foldSql("coalesce(nullif(last_name, ''), first_name, email)")} COLLATE NOCASE {d}, ${foldSql("first_name")} COLLATE NOCASE {d}`,
+  entreprise: `company IS NULL, ${foldSql("company")} COLLATE NOCASE {d}`,
   emails: "sent {d}",
   ouvert: "opened {d}",
   reponse: "replied {d}",
   appels: "calls {d}, answered {d}",
   "dernier-contact": "last_contact_at IS NULL, last_contact_at {d}",
-  client: "client_name COLLATE NOCASE {d}",
+  client: `${foldSql("client_name")} COLLATE NOCASE {d}`,
 } as const;
 export type ProspectSort = keyof typeof SORT_SQL;
 export const isProspectSort = (s: string): s is ProspectSort => s in SORT_SQL;

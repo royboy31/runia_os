@@ -65,7 +65,7 @@ const sections = [
     title: "Rendez-vous passés",
     icon: "calendar",
     tiles: [
-      { label: "Rendez-vous passés", value: verdicts.held, tone: "", hint: verdicts.awaiting ? `${fmtInt(verdicts.awaiting)} sans avis` : "", href: `/client/rendez-vous?vue=passes&mois=${month}` },
+      { label: "Rendez-vous passés", value: verdicts.held, tone: "", hint: verdicts.awaiting ? `${fmtInt(verdicts.awaiting)} sans avis` : "", href: `/client/rendez-vous?vue=passes&mois=${month}&filtre=tenus` },
       { label: "Qualifiés", value: verdicts.qualified, tone: "", hint: `${fmtInt(verdicts.notQualified)} pas qualifiés`, href: `/client/rendez-vous?vue=passes&mois=${month}&filtre=qualifies` },
       { label: "Honorés", value: verdicts.attended, tone: "", hint: "", href: `/client/rendez-vous?vue=passes&mois=${month}&filtre=honores` },
       { label: "No-show", value: verdicts.noShow, tone: "", hint: "", href: `/client/rendez-vous?vue=passes&mois=${month}&filtre=no-show` },
@@ -145,7 +145,7 @@ const sections = [
   }
 
   <div class="tiles" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-    <a class="tile link dark" href="/client/rendez-vous?vue=tous" title="Voir le détail">
+    <a class="tile link dark" href="/client/rendez-vous?vue=tous&filtre=tenus" title="Voir le détail">
       <div class="label">Rendez-vous pris depuis le début de la mission</div>
       <div class="value">{fmtInt(allTime.meetings)}</div>
       <div class="hint">hors rendez-vous annulés</div>

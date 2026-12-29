@@ -51,7 +51,9 @@ function nextMonths(n: number) {
 const month = months.includes(Astro.url.searchParams.get("mois") ?? "") ? Astro.url.searchParams.get("mois")! : lastMonths(1)[0];
 const client = clients.find((c) => c.id === Astro.url.searchParams.get("client"));
 // A month, or any period (?du=&au=, both days included), by meeting date.
-const custom = customRange(Astro.url.searchParams.get("du"), Astro.url.searchParams.get("au"));
+// The two dates are optional here (the month is the default), so one date alone means that single day.
+const [du, au] = [Astro.url.searchParams.get("du"), Astro.url.searchParams.get("au")];
+const custom = customRange(du || au, au || du);
 const label = custom ? frPeriod(custom.fromDate, custom.toDate) : frMonth(month);
 const meetings = (await listMeetings(env.DB, { clientId: client?.id, range: custom ?? monthRange(month), when: "all", limit: 1000 })).reverse();
 const now = new Date().toISOString();
