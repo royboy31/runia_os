@@ -61,7 +61,8 @@ export function emailText(html: string, opts: { dropQuoted?: boolean } = {}): st
     const cut = lines.findIndex((l) => QUOTE_START.some((re) => re.test(l)));
     if (cut >= 0) lines = lines.slice(0, cut);
   }
-  const text = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  // Many mail programs put every line in its own paragraph: blank lines are dropped so the text stays compact.
+  const text = lines.filter((l) => l).join("\n").trim();
   return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT).trimEnd()}…` : text;
 }
 
@@ -78,7 +79,8 @@ export function replyExchange(messages: InboxMessage[]): ReplyExchange | null {
   const reply = sorted.filter((m) => m.type === "emailsReplied").pop();
   if (!reply) return null;
   const sent = sorted.filter((m) => m.type === "emailsSent" && when(m) <= when(reply)).pop();
-  return { reply: part(reply, true), repliedTo: sent ? part(sent, false) : null };
+  // An email sent by hand inside the thread quotes the earlier messages too: both parts show only their own text.
+  return { reply: part(reply, true), repliedTo: sent ? part(sent, true) : null };
 }
 
 /** Contact ids of the leads with this email in the account (the same person can be in several campaigns). */

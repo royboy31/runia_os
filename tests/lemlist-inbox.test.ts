@@ -58,6 +58,11 @@ test("the exchange is the lead's latest reply and the last email sent before it"
   assert.equal(x.repliedTo!.subject, "Re: Une idée pour Exemple SA");
   assert.equal(x.repliedTo!.text, "Bonjour Camille,\nJe me permets de vous relancer & de proposer un appel.");
   assert.equal(replyExchange(MESSAGES.filter((m) => m.type === "emailsSent")), null, "no reply, nothing to show");
+  const manual = replyExchange([
+    { type: "emailsSent", createdAt: "2026-12-04T09:00:00.000Z", message: "<div>Voici le lien.</div><div class=\"gmail_quote\">Le 3 déc., Camille a écrit :<blockquote>Envoyez-moi le lien</blockquote></div>" },
+    { type: "emailsReplied", createdAt: "2026-12-05T09:00:00.000Z", message: "<p>Merci</p>" },
+  ])!;
+  assert.equal(manual.repliedTo!.text, "Voici le lien.", "an email sent by hand in the thread: without the quoted messages");
   // The other field names of Lemlist's documentation are read too.
   const alt = replyExchange([{ type: "emailsReplied", sentAt: "2026-12-05T10:00:00.000Z", body: "<p>Oui</p>" }])!;
   assert.deepEqual(alt, { reply: { at: "2026-12-05T10:00:00.000Z", subject: "", text: "Oui" }, repliedTo: null });

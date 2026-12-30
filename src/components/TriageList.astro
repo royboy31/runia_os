@@ -153,6 +153,7 @@ const withParam = (k: string, v: string) => {
                     <a href={`${withParam("historique", l.prospect_id)}#h-${l.prospect_id}`}>Voir l'historique</a>
                   )}
                 </div>
+                {l.prospect_id === openId && <span id={`h-${l.prospect_id}`} class="anchor" />}
                 {l.prospect_id === openId && reply && (
                   <div class="reply-box">
                     {"exchange" in reply ? (
@@ -177,7 +178,7 @@ const withParam = (k: string, v: string) => {
                   </div>
                 )}
                 {l.prospect_id === openId && (
-                  <ul class="history compact" id={`h-${l.prospect_id}`}>
+                  <ul class="history compact">
                     {history.slice(0, 30).map((h) => (
                       <li>
                         <span class="when">{frDateTime(h.at)}</span>
