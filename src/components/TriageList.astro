@@ -6,6 +6,7 @@ import { env } from "cloudflare:workers";
 import { confirmMeeting, dismissProspect, listToTriage, MeetingError, prospectHistory, prospectName } from "../lib/meetings.ts";
 import { field, frDate } from "../lib/http.ts";
 import { frDateTime, addDays, customRange, localDate } from "../lib/time.ts";
+import { leadReply } from "../lib/lemlist-inbox.ts";
 
 const user = Astro.locals.user!;
 // An admin confirms on behalf of a setter (the meeting counts for that setter); a setter for themself.
@@ -62,6 +63,8 @@ const filtered = !!(f.client || f.campaign || f.origin || f.range);
 const openId = sp.get("historique") ?? "";
 const openLead = all.find((l) => l.prospect_id === openId);
 const history = openLead ? await prospectHistory(env.DB, openLead.client_id, openLead.prospect_id) : [];
+// The email the lead replied to and their answer, read from Lemlist for this one lead (never stored). Email leads only.
+const reply = openLead?.origin === "lemlist" ? await leadReply(env.DB, env.ENC_KEY, openLead.client_id, openLead.email) : null;
 const withParam = (k: string, v: string) => {
   const q = new URLSearchParams(sp);
   if (v) q.set(k, v);
@@ -150,6 +153,29 @@ const withParam = (k: string, v: string) => {
                     <a href={`${withParam("historique", l.prospect_id)}#h-${l.prospect_id}`}>Voir l'historique</a>
                   )}
                 </div>
+                {l.prospect_id === openId && reply && (
+                  <div class="reply-box">
+                    {"exchange" in reply ? (
+                      <>
+                        <div class="reply-part">
+                          <strong>Sa réponse</strong>
+                          <span class="muted"> · {frDateTime(reply.exchange.reply.at)}</span>
+                          <p>{reply.exchange.reply.text || <span class="muted">(message vide)</span>}</p>
+                        </div>
+                        {reply.exchange.repliedTo && (
+                          <div class="reply-part">
+                            <strong>En réponse à notre e-mail</strong>
+                            <span class="muted"> · {frDateTime(reply.exchange.repliedTo.at)}</span>
+                            {reply.exchange.repliedTo.subject && <div class="subject">{reply.exchange.repliedTo.subject}</div>}
+                            <p>{reply.exchange.repliedTo.text}</p>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <span class="muted">{reply.note}</span>
+                    )}
+                  </div>
+                )}
                 {l.prospect_id === openId && (
                   <ul class="history compact" id={`h-${l.prospect_id}`}>
                     {history.slice(0, 30).map((h) => (

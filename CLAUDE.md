@@ -118,8 +118,9 @@ filled at the next sync); sortable prospect columns (?tri=&ordre=, `SORT_SQL`); 
 tables marked `.cards` turn into cards on phones (cells need `data-label`; `td.stack` for a cell with several lines, `td.full` for a full-width cell): every table of the client, setter and admin spaces. The CSV export of À recontacter / Demandes de mail takes the page's search and date filter (`filterFollowUps` in `meetings.ts`, used by both).
 Daily health check (Roy, 25/12; migration 0019, `health_checks`): `dailyHealth` runs after the first Lemlist cron run from 07:00 in Brussels (`isDailyCheckHour`), once per Brussels day; history on `/admin/sante`;
 admins get an email only when something automatic is broken (`danger`) and Brevo is on. Waiting items (calls to attribute, late feedback, no Lemlist key) are `warn`, never emailed.
-Still open: the text of the email a lead replied to (no. 16; we store no email content. Lemlist's `/api/activities` has no text; `/api/campaigns/{id}/sequences` gives each step's
-subject and body, `/api/inbox/{contactId}` the real messages), and Guillaume's answers on no. 21 (what a setter may correct) and no. 23 (should the client see the confirmation result).
+The email a lead replied to (no. 16): `src/lib/lemlist-inbox.ts` reads it live from the client's Lemlist account when a setter opens an email lead's history in À traiter
+(`GET /api/leads/{email}?version=v2` for the contact id, then `GET /api/inbox/{contactId}`), shows the reply and the email sent just before it, and stores nothing
+(no key on branch previews: a note is shown instead). Still open: Guillaume's answers on no. 21 (what a setter may correct) and no. 23 (should the client see the confirmation result).
 Local check without real data: `CLOUDFLARE_ENV=preview npx astro build`, then `npx wrangler dev --persist-to .wrangler/state` (`astro dev` cannot start workerd on this PC).
 Workers Free limits each run to 50 subrequests: `MAX_PAGES_PER_RUN` in `lemlist-sync.ts` can go up on
 Workers Paid.

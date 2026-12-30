@@ -260,6 +260,11 @@ a.tile.link:hover .label::after { content: " →"; }
 }
 /* History shown inside a table cell (À traiter). */
 .history.compact { margin-top: 8px; min-width: 260px; }
+/* The lead's reply and the email they answered (À traiter, read from Lemlist when the history is opened). */
+.reply-box { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg, #F8F9FB); font-size: 13.5px; max-width: 560px; }
+.reply-part + .reply-part { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.reply-part p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.reply-part .subject { margin-top: 3px; font-weight: 600; }
 .history.compact li { grid-template-columns: 1fr; gap: 0; padding: 5px 0; font-size: 12.5px; }
 .history.compact .dot { display: none; }
 /* Meeting details: the reason shows only when « Pas qualifié » is chosen. */
