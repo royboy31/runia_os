@@ -8,7 +8,7 @@ import { clientScope } from "../../../lib/client-scope.ts";
 import { field, frDate } from "../../../lib/http.ts";
 import { frDateTime } from "../../../lib/time.ts";
 import { MeetingError, prospectName } from "../../../lib/meetings.ts";
-import { STATUS_BADGE, STATUS_LABEL } from "../../../lib/labels.ts";
+import { CALL_CONFIRMED, callConfirmed, STATUS_BADGE, STATUS_LABEL } from "../../../lib/labels.ts";
 
 const scope = clientScope(env.DB, Astro.locals.user);
 if (!(await scope.client())) return new Response("Cet espace client n'est plus actif. Contacte Runia.", { status: 403 });
@@ -45,6 +45,7 @@ const isPast = m.meeting_at < new Date().toISOString();
   <p class="sub">
     {m.company ?? "Entreprise non renseignée"} · {frDateTime(m.meeting_at, m.timezone)}
     <span class={`badge ${STATUS_BADGE[m.status]}`} style="margin-left:6px">{STATUS_LABEL[m.status]}</span>
+    {callConfirmed(m) && <span class="badge ok" style="margin-left:6px" title={CALL_CONFIRMED.title}>{CALL_CONFIRMED.text}</span>}
   </p>
 
   {error && <div class="flash error">{error}</div>}

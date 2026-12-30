@@ -14,6 +14,13 @@ export const STAGE_LABEL: Record<MeetingStage, { text: string; hint: string; bad
 export const STATUS_LABEL: Record<MeetingRow["status"], string> = { active: "Confirmé", moved: "Déplacé", cancelled: "Annulé" };
 export const STATUS_BADGE: Record<MeetingRow["status"], string> = { active: "ok", moved: "warn", cancelled: "" };
 
+/** What the client sees of the confirmation call made the day before: only a « Confirmé » on a meeting still
+ *  to come. « Pas joint » and « À déplacer » stay with setters and admins (Guillaume, feedback no. 23). */
+export const CALL_CONFIRMED = { text: "Confirmé par téléphone", title: "Le prospect a confirmé sa présence lors de notre appel de la veille." };
+export function callConfirmed(m: Pick<MeetingRow, "confirmation" | "status" | "meeting_at">, now = new Date().toISOString()): boolean {
+  return m.confirmation === "confirmed" && m.status !== "cancelled" && m.meeting_at > now;
+}
+
 export function qualificationLabel(m: Pick<MeetingRow, "qualification">): { text: string; badge: string } {
   if (m.qualification === "qualified") return { text: "Qualifié", badge: "ok" };
   if (m.qualification === "not_qualified") return { text: "Pas qualifié", badge: "danger" };

@@ -1,6 +1,6 @@
 ---
 // Tomorrow's meetings (Brussels time), all clients: setters call each prospect the day before and record
-// the result of that confirmation call (Confirmé, Pas joint, À déplacer). Setters and admins only.
+// the result of that confirmation call (Confirmé, Pas joint, À déplacer). Setters and admins only; the client sees only « Confirmé » (labels.ts).
 import { env } from "cloudflare:workers";
 import { CONFIRMATIONS, listMeetings, MeetingError, prospectName, setConfirmation, type Confirmation } from "../lib/meetings.ts";
 import { frTime, tomorrowRange } from "../lib/time.ts";

@@ -15,7 +15,7 @@ import {
   prospectName,
   type MeetingRow,
 } from "../../../lib/meetings.ts";
-import { attendanceLabel, STAGE_LABEL, STATUS_BADGE, STATUS_LABEL } from "../../../lib/labels.ts";
+import { attendanceLabel, CALL_CONFIRMED, callConfirmed, STAGE_LABEL, STATUS_BADGE, STATUS_LABEL } from "../../../lib/labels.ts";
 import { foldText } from "../../../lib/prospects.ts";
 
 const scope = clientScope(env.DB, Astro.locals.user);
@@ -259,6 +259,7 @@ const monthCount = [...byDay.entries()].filter(([d]) => d.slice(0, 7) === month)
                   </td>
                   <td data-label="Statut">
                     <span class={`badge ${STATUS_BADGE[m.status]}`}>{STATUS_LABEL[m.status]}</span>
+                    {callConfirmed(m, now) && <span class="badge ok" style="margin-top:3px" title={CALL_CONFIRMED.title}>{CALL_CONFIRMED.text}</span>}
                   </td>
                   <td class="verdict" data-label="Qualification">
                     {open ? (

@@ -220,3 +220,16 @@ test("follow-up lists: the CSV export gets the same search and date filter as th
   // « Demandes de mail » filters on the day the request was noted.
   assert.deepEqual(filterFollowUps(all, "email_request", new URLSearchParams("du=2026-12-10&au=2026-12-10")).rows.length, 3);
 });
+
+test("the client sees only « Confirmé » of the confirmation call, and only on a meeting still to come", async () => {
+  const { callConfirmed } = await import("../src/lib/labels.ts");
+  const now = "2027-01-10T09:00:00.000Z";
+  const m = { confirmation: "confirmed", status: "active", meeting_at: "2027-01-11T09:00:00.000Z" } as const;
+  assert.equal(callConfirmed(m, now), true);
+  assert.equal(callConfirmed({ ...m, status: "moved" }, now), true, "moved, then confirmed again on the new date");
+  assert.equal(callConfirmed({ ...m, confirmation: "unreachable" }, now), false);
+  assert.equal(callConfirmed({ ...m, confirmation: "to_move" }, now), false);
+  assert.equal(callConfirmed({ ...m, confirmation: null }, now), false);
+  assert.equal(callConfirmed({ ...m, status: "cancelled" }, now), false);
+  assert.equal(callConfirmed({ ...m, meeting_at: "2027-01-09T09:00:00.000Z" }, now), false, "a past meeting shows the client's own verdict instead");
+});

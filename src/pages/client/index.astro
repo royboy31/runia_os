@@ -7,7 +7,7 @@ import { clientScope } from "../../lib/client-scope.ts";
 import { frDate } from "../../lib/http.ts";
 import { currentMonth, frDateTime, frMonth, monthRange } from "../../lib/time.ts";
 import { prospectName } from "../../lib/meetings.ts";
-import { fmtInt } from "../../lib/labels.ts";
+import { CALL_CONFIRMED, callConfirmed, fmtInt } from "../../lib/labels.ts";
 import { CAMPAIGN_STATUS, pct, pct1 } from "../../lib/reporting.ts";
 
 const scope = clientScope(env.DB, Astro.locals.user);
@@ -126,6 +126,7 @@ const sections = [
               <strong>{prospectName(next)}</strong>
               {next.company && <span class="muted"> · {next.company}</span>}
               {next.status === "moved" && <span class="badge warn" style="margin-left:6px">Déplacé</span>}
+              {callConfirmed(next) && <span class="badge ok" style="margin-left:6px" title={CALL_CONFIRMED.title}>{CALL_CONFIRMED.text}</span>}
             </div>
           </div>
           <a class="btn small" href={`/client/rendez-vous/${next.id}`}>Voir le rendez-vous</a>
@@ -265,6 +266,7 @@ const sections = [
                   <span>
                     <strong>{frDateTime(m.meeting_at, m.timezone)}</strong>
                     {m.status === "moved" && <span class="badge warn" style="margin-left:6px">Déplacé</span>}
+                    {callConfirmed(m) && <span class="badge ok" style="margin-left:6px" title={CALL_CONFIRMED.title}>{CALL_CONFIRMED.text}</span>}
                   </span>
                 </td>
                 <td data-label="Contact">{prospectName(m)}</td>
