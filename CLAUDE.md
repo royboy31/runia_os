@@ -120,7 +120,8 @@ Daily health check (Roy, 25/12; migration 0019, `health_checks`): `dailyHealth` 
 admins get an email only when something automatic is broken (`danger`) and Brevo is on. Waiting items (calls to attribute, late feedback, no Lemlist key) are `warn`, never emailed.
 The email a lead replied to (no. 16): `src/lib/lemlist-inbox.ts` reads it live from the client's Lemlist account when a setter opens an email lead's history in À traiter
 (`GET /api/leads/{email}?version=v2` for the contact id, then `GET /api/inbox/{contactId}`), shows the reply and the email sent just before it, and stores nothing
-(no key on branch previews: a note is shown instead). Still open: Guillaume's answers on no. 21 (what a setter may correct) and no. 23 (should the client see the confirmation result).
+(no key on branch previews: a note is shown instead). Guillaume's answers (31/12 and 02/01): no. 21 as built (date and time, moved or cancelled, never the client's feedback); no. 23: the client sees only « Confirmé »
+(not « Confirmé par téléphone », never « Pas joint » / « À déplacer ») and keeps the « Déplacé » badge on a moved meeting. Where the status badge already says « Confirmé » it is not shown twice.
 Local check without real data: `CLOUDFLARE_ENV=preview npx astro build`, then `npx wrangler dev --persist-to .wrangler/state` (`astro dev` cannot start workerd on this PC).
 Workers Free limits each run to 50 subrequests: `MAX_PAGES_PER_RUN` in `lemlist-sync.ts` can go up on
 Workers Paid.

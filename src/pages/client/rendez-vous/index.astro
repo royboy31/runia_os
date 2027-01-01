@@ -259,7 +259,7 @@ const monthCount = [...byDay.entries()].filter(([d]) => d.slice(0, 7) === month)
                   </td>
                   <td data-label="Statut">
                     <span class={`badge ${STATUS_BADGE[m.status]}`}>{STATUS_LABEL[m.status]}</span>
-                    {callConfirmed(m, now) && <span class="badge ok" style="margin-top:3px" title={CALL_CONFIRMED.title}>{CALL_CONFIRMED.text}</span>}
+                    {m.status !== "active" && callConfirmed(m, now) && <span class="badge ok" style="margin-top:3px" title={CALL_CONFIRMED.title}>{CALL_CONFIRMED.text}</span>}
                   </td>
                   <td class="verdict" data-label="Qualification">
                     {open ? (

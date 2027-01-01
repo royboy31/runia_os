@@ -15,8 +15,10 @@ export const STATUS_LABEL: Record<MeetingRow["status"], string> = { active: "Con
 export const STATUS_BADGE: Record<MeetingRow["status"], string> = { active: "ok", moved: "warn", cancelled: "" };
 
 /** What the client sees of the confirmation call made the day before: only a « Confirmé » on a meeting still
- *  to come. « Pas joint » and « À déplacer » stay with setters and admins (Guillaume, feedback no. 23). */
-export const CALL_CONFIRMED = { text: "Confirmé par téléphone", title: "Le prospect a confirmé sa présence lors de notre appel de la veille." };
+ *  to come. « Pas joint » and « À déplacer » stay with setters and admins (Guillaume, feedback no. 23).
+ *  The word is « Confirmé », not « Confirmé par téléphone » (Guillaume, 02/01/2027). Where the meeting's status
+ *  badge already says « Confirmé », pages do not show it twice; the « Déplacé » badge stays. */
+export const CALL_CONFIRMED = { text: "Confirmé", title: "Le prospect a confirmé sa présence lors de notre appel de la veille." };
 export function callConfirmed(m: Pick<MeetingRow, "confirmation" | "status" | "meeting_at">, now = new Date().toISOString()): boolean {
   return m.confirmation === "confirmed" && m.status !== "cancelled" && m.meeting_at > now;
 }

@@ -45,7 +45,7 @@ const isPast = m.meeting_at < new Date().toISOString();
   <p class="sub">
     {m.company ?? "Entreprise non renseignée"} · {frDateTime(m.meeting_at, m.timezone)}
     <span class={`badge ${STATUS_BADGE[m.status]}`} style="margin-left:6px">{STATUS_LABEL[m.status]}</span>
-    {callConfirmed(m) && <span class="badge ok" style="margin-left:6px" title={CALL_CONFIRMED.title}>{CALL_CONFIRMED.text}</span>}
+    {m.status !== "active" && callConfirmed(m) && <span class="badge ok" style="margin-left:6px" title={CALL_CONFIRMED.title}>{CALL_CONFIRMED.text}</span>}
   </p>
 
   {error && <div class="flash error">{error}</div>}
