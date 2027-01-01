@@ -226,6 +226,25 @@ test("confirming a meeting takes the booking call's date and summary", async () 
   assert.equal((await listToTriage(db)).length, 0);
 });
 
+test("a lead confirmed weeks after the booking call still gets that call's summary", async () => {
+  const { db, setter } = await setup();
+  const at = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const later = new Date(Date.now() - 20 * 86_400_000).toISOString();
+  await syncFlunter(db, ENC, {
+    fetchFn: fakeFlunter({
+      calls: [
+        call("k1", "anne@exemple.test", { callOutcome: 17, createdAt: at, transcriptResume: "Intéressée par le SEO." }),
+        call("k2", "anne@exemple.test", { createdAt: later, transcriptResume: "Pas de réponse." }),
+      ],
+      tasks: [],
+    }).fn,
+  });
+  const [lead] = await listToTriage(db);
+  await confirmMeeting(db, setter, { prospectId: lead.prospect_id, date: "2027-03-05", time: "10:00" });
+  const m = (await db.prepare("SELECT call_at, call_summary FROM meetings").first<Record<string, unknown>>())!;
+  assert.deepEqual({ ...m }, { call_at: at, call_summary: "Intéressée par le SEO." });
+});
+
 test("a big backlog is read over several runs within the request budget", async () => {
   const { db } = await setup();
   const calls = Array.from({ length: 2500 }, (_, i) => call(`k${i}`, null, { createdAt: new Date(Date.UTC(2026, 9, 1) + i * 3_000_000).toISOString() }));

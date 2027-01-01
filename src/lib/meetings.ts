@@ -413,11 +413,12 @@ export async function confirmMeeting(
     .bind(input.prospectId)
     .first<{ id: string; client_id: string }>();
   if (!p) throw new MeetingError("Prospect introuvable.");
-  // The Flunter call that most likely booked it (last 14 days, success outcome first): its date, summary, recording.
+  // The Flunter call that booked it: its date, summary, recording. A call with a success outcome counts whatever its
+  // age (the lead waits in À traiter until a setter confirms, sometimes for weeks); otherwise the best call of the last 14 days.
   const call = await db
     .prepare(
       `SELECT called_at, summary, recording_url FROM calls
-        WHERE prospect_id = ? AND client_id = ? AND source = 'flunter' AND called_at >= ?
+        WHERE prospect_id = ? AND client_id = ? AND source = 'flunter' AND (outcome_group = 'success' OR called_at >= ?)
         ORDER BY coalesce(outcome_group = 'success', 0) DESC, answered DESC, called_at DESC LIMIT 1`,
     )
     .bind(p.id, p.client_id, new Date(Date.now() - 14 * 86_400_000).toISOString())
